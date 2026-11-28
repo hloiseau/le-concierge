@@ -99,3 +99,30 @@ func TestNativeMediaToolsReadResolveAndRequestWithoutChoices(t *testing.T) {
 		t.Fatalf("expected one POST, got %d", posts)
 	}
 }
+
+func TestGameProjectUsesVerifiedMemberAndAcceptsNoCommand(t *testing.T) {
+	cases := []struct {
+		name, body string
+		plan       eris.Plan
+		want       int
+	}{
+		{"member", erisSlash, eris.Plan{Action: "project"}, 200},
+		{"other guild", strings.Replace(erisSlash, "23456", "34567", 1), eris.Plan{Action: "project"}, 403},
+		{"untrusted path", erisSlash, eris.Plan{Action: "project", Source: "project.godot"}, 400},
+		{"developer command", erisSlash, eris.Plan{Action: "project", Text: "lancer Godot"}, 400},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s := fixture(t)
+			s.Config.BotAPISecret = strings.Repeat("s", 32)
+			s.Upstream.HTTP.Transport = transportFunc(func(*http.Request) (*http.Response, error) {
+				t.Fatal("unexpected upstream call")
+				return nil, nil
+			})
+			w := callErisTool(s, signedErisTool(t, s, tc.plan, tc.body))
+			if w.Code != tc.want || tc.want == 200 && !strings.Contains(w.Body.String(), "publishedProjectBrief") {
+				t.Fatalf("got %d %s", w.Code, w.Body.String())
+			}
+		})
+	}
+}
