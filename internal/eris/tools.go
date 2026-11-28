@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"reflect"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -50,6 +51,12 @@ func ParsePlan(raw string) (Plan, error) {
 
 func (p Plan) Validate() error {
 	invalid := errors.New("invalid media plan")
+	if p.Action == "project" {
+		if !reflect.DeepEqual(p, Plan{Action: "project"}) {
+			return invalid
+		}
+		return nil
+	}
 	if p.TargetDiscordID != "" && ((p.TargetDiscordID != "self" && !discordID(p.TargetDiscordID)) || (p.Action != "request" && p.Action != "status")) {
 		return invalid
 	}

@@ -17,6 +17,7 @@ import (
 	"github.com/hloiseau/le-concierge/internal/config"
 	"github.com/hloiseau/le-concierge/internal/discord"
 	"github.com/hloiseau/le-concierge/internal/eris"
+	"github.com/hloiseau/le-concierge/internal/projectdocs"
 	"github.com/hloiseau/le-concierge/internal/store"
 	"github.com/hloiseau/le-concierge/internal/upstream"
 )
@@ -55,6 +56,19 @@ func (s *Server) erisTool(w http.ResponseWriter, r *http.Request) {
 	fail := func(code string) { write(erisFailure(code)) }
 	if !caller.Private && (input.Plan.Action == "preferences" || input.Plan.Unwatched) {
 		fail("private_conversation_required")
+		return
+	}
+	if input.Plan.Action == "project" {
+		if s.rate("eris-project:"+caller.UserID, 20) {
+			fail("rate_limited")
+			return
+		}
+		brief, err := projectdocs.Read()
+		if err != nil {
+			fail("project_unavailable")
+			return
+		}
+		write(erisData(map[string]string{"publishedProjectBrief": brief}))
 		return
 	}
 	if input.Plan.Action == "poll" || input.Plan.Action == "event" {
