@@ -5,28 +5,30 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
 	"regexp"
+
+	"github.com/hloiseau/le-concierge/internal/discordchannels"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 )
 
-type DiscordInterest struct {
-	Key       string `json:"key"`
-	Label     string `json:"label"`
-	RoleID    string `json:"roleId"`
-	ChannelID string `json:"channelId"`
-}
+type DiscordInterest = discordchannels.Interest
 
 var interestKey = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 
 func (c *Config) loadDiscordInterests() error {
+	c.DiscordInterestsStateFile = os.Getenv("DISCORD_INTERESTS_STATE_FILE")
+	if c.DiscordInterestsStateFile == "" && c.ErisMemoryPath != "" && discordchannels.ID(c.DiscordGuildID) {
+		c.DiscordInterestsStateFile = filepath.Join(filepath.Dir(c.ErisMemoryPath), "discord-interests-"+c.DiscordGuildID+".json")
+	}
 	raw := os.Getenv("DISCORD_INTERESTS_JSON")
 	c.DiscordInterestsChannelID = os.Getenv("DISCORD_INTERESTS_CHANNEL_ID")
 	if raw == "" && c.DiscordInterestsChannelID == "" {
 		return nil
 	}
-	if raw == "" || !Snowflake(c.DiscordInterestsChannelID) {
+	if (raw == "" && c.DiscordInterestsStateFile == "") || !Snowflake(c.DiscordInterestsChannelID) {
 		return errors.New("DISCORD_INTERESTS_JSON and DISCORD_INTERESTS_CHANNEL_ID require a paired interest list and menu channel ID")
 	}
 	if strings.TrimSpace(c.DiscordBotToken) == "" || !Snowflake(c.DiscordGuildID) || !Snowflake(c.DiscordClientID) {
@@ -34,6 +36,9 @@ func (c *Config) loadDiscordInterests() error {
 	}
 	if c.DiscordInterestsChannelID == c.DiscordGuildID {
 		return errors.New("DISCORD_INTERESTS_CHANNEL_ID must identify a channel, not the guild")
+	}
+	if raw == "" {
+		return nil
 	}
 	if len(raw) > 64*1024 || !utf8.ValidString(raw) {
 		return errors.New("DISCORD_INTERESTS_JSON requires valid UTF-8 JSON up to 64 KiB")

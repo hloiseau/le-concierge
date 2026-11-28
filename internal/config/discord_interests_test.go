@@ -45,6 +45,7 @@ func TestDiscordInterestsRequireExplicitPairAndDiscordIdentity(t *testing.T) {
 	}{
 		{"disabled", map[string]string{"DISCORD_INTERESTS_JSON": "", "DISCORD_INTERESTS_CHANNEL_ID": "", "DISCORD_BOT_TOKEN": "", "DISCORD_CLIENT_ID": "", "DISCORD_GUILD_ID": ""}, true, false},
 		{"configured without Plex", nil, true, true},
+		{"persistent empty catalogue with panel", map[string]string{"DISCORD_INTERESTS_JSON": "", "DISCORD_INTERESTS_STATE_FILE": "interets.json"}, true, false},
 		{"missing list", map[string]string{"DISCORD_INTERESTS_JSON": ""}, false, false},
 		{"missing menu channel", map[string]string{"DISCORD_INTERESTS_CHANNEL_ID": ""}, false, false},
 		{"bad menu channel", map[string]string{"DISCORD_INTERESTS_CHANNEL_ID": "menu"}, false, false},

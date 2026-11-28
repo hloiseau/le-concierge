@@ -47,7 +47,7 @@ type Config struct {
 	DiscordMessageContent                                                                   bool
 	DiscordNotificationChannelID                                                            string
 	DiscordInterests                                                                        []DiscordInterest
-	DiscordInterestsChannelID                                                               string
+	DiscordInterestsChannelID, DiscordInterestsStateFile                                    string
 	Services                                                                                []Service
 }
 

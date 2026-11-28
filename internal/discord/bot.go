@@ -62,8 +62,13 @@ func (b *Bot) interaction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	command, offset, commandErr := Command(i)
+	var choices []config.DiscordInterest
+	var interestAction string
 	if (i.Type == 2 && i.Data.Name == "salons") || (i.Type == 3 && strings.HasPrefix(i.Data.CustomID, "interests:")) {
-		_, commandErr = b.interestAction(i)
+		choices, commandErr = b.interestCatalog().Choices()
+		if commandErr == nil {
+			interestAction, commandErr = b.interestAction(i, choices)
+		}
 		command = "salons"
 	}
 	if commandErr != nil || !b.allowedInteraction(i, command) || !config.Snowflake(i.Member.User.ID) || !config.Snowflake(i.ID) || len(i.Token) < 8 || len(i.Token) > 4096 {
@@ -75,7 +80,7 @@ func (b *Bot) interaction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if command == "salons" {
-		b.handleInterests(w, i)
+		b.handleInterests(w, i, choices, interestAction)
 		return
 	}
 	if command == "eris-salon" {
@@ -91,7 +96,7 @@ func (b *Bot) interaction(w http.ResponseWriter, r *http.Request) {
 		help := Help(b.Config.PublicOrigin, b.Config.Services)
 		if i.GuildID != b.Config.DiscordGuildID {
 			help = erisChatHelp
-		} else if len(b.Config.DiscordInterests) > 0 {
+		} else if len(b.Config.DiscordInterests) > 0 || b.Config.DiscordInterestsStateFile != "" {
 			help = "/salons — Choisir ou quitter vos salons thématiques, sans compte Plex.\n\n" + help
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"type": 4, "data": Message(help)})
@@ -316,7 +321,7 @@ func (b *Bot) Register(ctx context.Context) error {
 			{"name": "recherche", "description": "Titre, auteur ou ISBN à rechercher dans Shelfmark", "type": 3, "required": true, "min_length": 1, "max_length": 200},
 		}},
 	}
-	if len(b.Config.DiscordInterests) > 0 {
+	if len(b.Config.DiscordInterests) > 0 || b.Config.DiscordInterestsStateFile != "" {
 		commands = append(commands, map[string]any{"name": "salons", "description": "Choisir ou quitter vos salons par centre d’intérêt", "type": 1})
 	}
 	for _, command := range commands {
