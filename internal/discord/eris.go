@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/hloiseau/le-concierge/internal/discordchannels"
 	"github.com/hloiseau/le-concierge/internal/eris"
 )
 
@@ -49,7 +50,13 @@ func (b *Bot) handleEris(w http.ResponseWriter, i Interaction, proof eris.ToolRe
 }
 
 func (b *Bot) erisDiscordReply(ctx context.Context, owner, message string, forget bool, proof eris.ToolRequest, reference string, incoming eris.DiscordInput) eris.ToolReply {
-	guild, _, _ := strings.Cut(owner, ":")
+	guild, scope, _ := strings.Cut(owner, ":")
+	if guild == b.Config.DiscordGuildID && !forget && proof.ContextMessageID == "" && (len(proof.Interaction) > 0 || proof.MessageID != "") {
+		if cmd, ok := discordchannels.Parse(message); ok {
+			user, _, _ := strings.Cut(scope, ":")
+			return eris.ToolReply{Content: b.manageChannel(ctx, user, cmd)}
+		}
+	}
 	incoming.ChatOnly = guild != b.Config.DiscordGuildID
 	calls := 0
 	text, err := b.Eris.ReplyWithDiscordContext(ctx, owner, message, forget, reference, incoming, func(ctx context.Context, plan eris.Plan) (eris.ToolReply, error) {

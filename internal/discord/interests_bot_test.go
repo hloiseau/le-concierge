@@ -62,7 +62,7 @@ func signedInterest(t *testing.T, body string) (*Bot, *http.Request, *interestHT
 		},
 	}
 	// Keep the normal signature helper while deliberately omitting every API/Plex setting.
-	body = strings.ReplaceAll(body, "REVISION", NewBot(c).interestRevision())
+	body = strings.ReplaceAll(body, "REVISION", NewBot(c).interestRevision(c.DiscordInterests))
 	b, r := signedInteraction(t, body)
 	c.DiscordPublicKey = b.Config.DiscordPublicKey
 	b.Config = c
@@ -141,7 +141,7 @@ func assertInterestMenu(t *testing.T, b *Bot, reply interestReply, selected map[
 		t.Fatalf("missing private select and clear button: %+v", reply.Components)
 	}
 	menu, clear := reply.Components[0].Components[0], reply.Components[1].Components[0]
-	if menu.Type != 3 || menu.CustomID != "interests:set:11111:"+b.interestRevision() || menu.MinValues != 1 || menu.MaxValues != 2 || len(menu.Options) != 2 || clear.Type != 2 || clear.CustomID != "interests:clear:11111:"+b.interestRevision() {
+	if menu.Type != 3 || menu.CustomID != "interests:set:11111:"+b.interestRevision(b.Config.DiscordInterests) || menu.MinValues != 1 || menu.MaxValues != 2 || len(menu.Options) != 2 || clear.Type != 2 || clear.CustomID != "interests:clear:11111:"+b.interestRevision(b.Config.DiscordInterests) {
 		t.Fatalf("menu escaped the configured choices/owner: %+v", reply.Components)
 	}
 	for index, option := range menu.Options {

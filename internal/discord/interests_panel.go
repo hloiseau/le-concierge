@@ -13,16 +13,24 @@ import (
 
 // PublishInterests is an explicit one-off operation; startup never posts a panel.
 func (b *Bot) PublishInterests(ctx context.Context, messageID string) (string, error) {
-	if b.Config.DiscordBotToken == "" || !interestID(b.Config.DiscordClientID) || !interestID(b.Config.DiscordGuildID) || !interestID(b.Config.DiscordInterestsChannelID) || len(b.Config.DiscordInterests) == 0 || len(b.Config.DiscordInterests) > 25 || (messageID != "" && !interestID(messageID)) {
+	choices, err := b.interestCatalog().Choices()
+	if err != nil {
+		return "", err
+	}
+	if b.Config.DiscordBotToken == "" || !interestID(b.Config.DiscordClientID) || !interestID(b.Config.DiscordGuildID) || !interestID(b.Config.DiscordInterestsChannelID) || (len(choices) == 0 && b.Config.DiscordInterestsStateFile == "") || len(choices) > 25 || (messageID != "" && !interestID(messageID)) {
 		return "", errors.New("configure Discord interests and a valid panel message ID before publication")
 	}
-	labels := make([]string, 0, len(b.Config.DiscordInterests))
-	for _, item := range b.Config.DiscordInterests {
+	labels := make([]string, 0, len(choices))
+	for _, item := range choices {
 		labels = append(labels, "• "+item.Label)
+	}
+	description := strings.Join(labels, "\n")
+	if b.Config.DiscordInterestsStateFile != "" {
+		description = "Le bouton affiche la liste à jour des centres d’intérêt."
 	}
 	payload := map[string]any{
 		"content":          "Choisissez les salons qui vous intéressent. Le bouton ouvre vos choix en privé ; vous pouvez les modifier à tout moment.",
-		"embeds":           []map[string]any{{"title": "Vos centres d’intérêt", "description": strings.Join(labels, "\n")}},
+		"embeds":           []map[string]any{{"title": "Vos centres d’intérêt", "description": description}},
 		"allowed_mentions": map[string]any{"parse": []string{}},
 		"components":       []map[string]any{{"type": 1, "components": []map[string]any{{"type": 2, "style": 1, "custom_id": "interests:open", "label": "Choisir mes salons"}}}},
 	}

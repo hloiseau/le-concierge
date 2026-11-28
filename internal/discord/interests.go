@@ -14,37 +14,40 @@ import (
 	"github.com/hloiseau/le-concierge/internal/config"
 )
 
-func (b *Bot) interestRevision() string {
-	raw, _ := json.Marshal(b.Config.DiscordInterests)
+func (b *Bot) interestRevision(choices []config.DiscordInterest) string {
+	raw, _ := json.Marshal(choices)
 	hash := sha256.Sum256(append([]byte(b.Config.DiscordGuildID+":"+b.Config.DiscordInterestsChannelID+":"), raw...))
 	return hex.EncodeToString(hash[:6])
 }
 
-// The role IDs come only from configuration; the signed caller can only choose for themselves.
-func (b *Bot) interestAction(i Interaction) (string, error) {
+// The role IDs come only from the published catalogue; the signed caller can only choose for themselves.
+func (b *Bot) interestAction(i Interaction, choices []config.DiscordInterest) (string, error) {
 	invalid := errors.New("invalid interests interaction")
 	if i.Type == 2 && i.Data.Name == "salons" && len(i.Data.Options) == 0 && len(i.Data.Values) == 0 && i.Data.CustomID == "" {
 		return "open", nil
 	}
-	if len(b.Config.DiscordInterests) == 0 || i.Type != 3 || len(i.Data.Options) != 0 || i.Message.Author.ID != b.Config.DiscordClientID || !config.Snowflake(i.Message.ID) {
+	if i.Type != 3 || len(i.Data.Options) != 0 || i.Message.Author.ID != b.Config.DiscordClientID || !config.Snowflake(i.Message.ID) {
 		return "", invalid
 	}
-	if i.Data.CustomID == "interests:open" && i.Data.ComponentType == 2 && i.Message.Flags&64 == 0 && i.ChannelID == b.Config.DiscordInterestsChannelID && len(i.Data.Values) == 0 {
+	if i.Data.CustomID == "interests:open" && i.Data.ComponentType == 2 && i.Message.Flags&64 == 0 && b.Config.DiscordInterestsChannelID != "" && i.ChannelID == b.Config.DiscordInterestsChannelID && len(i.Data.Values) == 0 {
 		return "open", nil
 	}
+	if len(choices) == 0 {
+		return "", invalid
+	}
 	parts := strings.Split(i.Data.CustomID, ":")
-	if len(parts) != 4 || parts[0] != "interests" || parts[2] != i.Member.User.ID || parts[3] != b.interestRevision() || i.Message.Flags&64 == 0 {
+	if len(parts) != 4 || parts[0] != "interests" || parts[2] != i.Member.User.ID || parts[3] != b.interestRevision(choices) || i.Message.Flags&64 == 0 {
 		return "", invalid
 	}
 	if parts[1] == "clear" && i.Data.ComponentType == 2 && len(i.Data.Values) == 0 {
 		return "clear", nil
 	}
-	if parts[1] != "set" || i.Data.ComponentType != 3 || len(i.Data.Values) == 0 || len(i.Data.Values) > len(b.Config.DiscordInterests) {
+	if parts[1] != "set" || i.Data.ComponentType != 3 || len(i.Data.Values) == 0 || len(i.Data.Values) > len(choices) {
 		return "", invalid
 	}
 	seen := map[string]bool{}
 	for _, key := range i.Data.Values {
-		if seen[key] || !slices.ContainsFunc(b.Config.DiscordInterests, func(item config.DiscordInterest) bool { return item.Key == key }) {
+		if seen[key] || !slices.ContainsFunc(choices, func(item config.DiscordInterest) bool { return item.Key == key }) {
 			return "", invalid
 		}
 		seen[key] = true
@@ -52,11 +55,11 @@ func (b *Bot) interestAction(i Interaction) (string, error) {
 	return "set", nil
 }
 
-func (b *Bot) handleInterests(w http.ResponseWriter, i Interaction) {
+func (b *Bot) handleInterests(w http.ResponseWriter, i Interaction, choices []config.DiscordInterest, action string) {
 	inline := func(content string) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"type": 4, "data": Message(content)})
 	}
-	if len(b.Config.DiscordInterests) == 0 {
+	if len(choices) == 0 {
 		inline("Les salons thématiques ne sont pas encore configurés sur ce serveur.")
 		return
 	}
@@ -89,8 +92,7 @@ func (b *Bot) handleInterests(w http.ResponseWriter, i Interaction) {
 		if !b.acknowledge(ctx, i) {
 			return
 		}
-		client := interestRoleClient{HTTP: b.Client, Token: b.Config.DiscordBotToken, GuildID: b.Config.DiscordGuildID, BotID: b.Config.DiscordClientID, Interests: b.Config.DiscordInterests}
-		action, _ := b.interestAction(i)
+		client := interestRoleClient{HTTP: b.Client, Token: b.Config.DiscordBotToken, GuildID: b.Config.DiscordGuildID, BotID: b.Config.DiscordClientID, Interests: choices}
 		var roles []string
 		var err error
 		content := "Choisissez tous les salons que vous voulez rejoindre. Les choix cochés sont vos inscriptions actuelles ; la sélection s’applique immédiatement."
@@ -119,21 +121,21 @@ func (b *Bot) handleInterests(w http.ResponseWriter, i Interaction) {
 				content = "Vos salons ne peuvent pas être vérifiés pour le moment. Réessayez avec /salons ; si cela persiste, prévenez l’administrateur."
 			}
 		}
-		b.webhook(ctx, i, "PATCH", "/messages/@original", b.interestMessage(i.Member.User.ID, roles, content))
+		b.webhook(ctx, i, "PATCH", "/messages/@original", b.interestMessage(i.Member.User.ID, roles, content, choices))
 	}()
 }
 
-func (b *Bot) interestMessage(user string, roles []string, content string) map[string]any {
+func (b *Bot) interestMessage(user string, roles []string, content string, choices []config.DiscordInterest) map[string]any {
 	reply := Message(content)
 	reply["components"] = []map[string]any{}
 	if roles == nil {
 		return reply
 	}
 	options := []map[string]any{}
-	for _, item := range b.Config.DiscordInterests {
+	for _, item := range choices {
 		options = append(options, map[string]any{"label": item.Label, "value": item.Key, "default": slices.Contains(roles, item.RoleID)})
 	}
-	suffix := user + ":" + b.interestRevision()
+	suffix := user + ":" + b.interestRevision(choices)
 	reply["components"] = []map[string]any{
 		{"type": 1, "components": []map[string]any{{"type": 3, "custom_id": "interests:set:" + suffix, "placeholder": "Choisissez vos centres d’intérêt", "min_values": 1, "max_values": len(options), "options": options}}},
 		{"type": 1, "components": []map[string]any{{"type": 2, "style": 2, "custom_id": "interests:clear:" + suffix, "label": "Quitter tous ces salons"}}},
