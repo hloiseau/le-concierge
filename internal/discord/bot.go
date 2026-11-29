@@ -22,6 +22,7 @@ type Bot struct {
 	Config          config.Config
 	Client          *http.Client
 	mu              sync.Mutex
+	activeTimeouts  sync.Map
 	seen            map[string]time.Time
 	interestBusy    map[string]bool
 	erisWorkers     int

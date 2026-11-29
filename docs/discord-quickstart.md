@@ -72,6 +72,16 @@ L’option facultative `etat` de `/mes-demandes` propose neuf choix : **Tous les
 
 `/diagnostic` est réservé aux administrateurs Discord ; son accès exige aussi une présence dans `ADMIN_DISCORD_IDS` côté API. Le bot lui-même n’a pas besoin de la permission Administrateur. Les clés Radarr/Sonarr facultatives et les limites de cette commande sont détaillées dans le [guide de diagnostic](diagnostics.md).
 
+### Mettre temporairement un membre en sourdine
+
+Sur le serveur principal, adressez à Eris `Mets @membre en sourdine pendant 10 minutes` par mention ou dans le champ `message` de `/eris`. Sélectionnez le membre dans Discord et indiquez une durée en secondes, minutes, heures ou jours, jusqu’à 28 jours. Le membre perd temporairement la possibilité de communiquer sur l’ensemble du serveur. [Mise en sourdine via l’API Discord](https://docs.discord.com/developers/resources/guild#modify-guild-member)
+
+Eris vérifie la permission **Modérer les membres** du demandeur et du bot sur le serveur. Le rôle le plus élevé de chacun doit être au-dessus de celui de la cible. Quand le propriétaire fait la demande, seule la position du bot est comparée à celle de la cible. Le propriétaire, les administrateurs, les bots et le demandeur lui-même sont protégés. [Permissions et hiérarchie Discord](https://docs.discord.com/developers/topics/permissions)
+
+Eris affiche l’échéance relue sur le membre. Si une sourdine est déjà active, elle en indique la fin et la conserve. Une réponse réseau perdue déclenche une relecture du membre. Une échéance impossible à confirmer est signalée au demandeur.
+
+La recette de modération se joue entièrement sur un serveur simulé. Depuis la racine du dépôt, lancez `go test -race -count=1 -run Timeout ./internal/discordchannels ./internal/discord` pour vérifier les permissions, l’échéance, les refus et les deux points d’entrée Discord.
+
 ## 6. Tester
 
 Taper `/aide` dans un salon autorisé. La réponse doit être visible uniquement par toi. Ensuite ouvrir le Hub, se connecter avec Plex puis ouvrir **Mon compte → Lier Discord** : le compte Seerr est associé automatiquement avec cette identité. Si nécessaire, se connecter une première fois à Seerr avec le même Plex puis actualiser l’association dans le Hub. Tester `/mes-demandes` et `/nouveautes`.
