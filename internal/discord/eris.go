@@ -52,8 +52,11 @@ func (b *Bot) handleEris(w http.ResponseWriter, i Interaction, proof eris.ToolRe
 func (b *Bot) erisDiscordReply(ctx context.Context, owner, message string, forget bool, proof eris.ToolRequest, reference string, incoming eris.DiscordInput) eris.ToolReply {
 	guild, scope, _ := strings.Cut(owner, ":")
 	if guild == b.Config.DiscordGuildID && !forget && proof.ContextMessageID == "" && (len(proof.Interaction) > 0 || proof.MessageID != "") {
+		user, _, _ := strings.Cut(scope, ":")
+		if cmd, ok := discordchannels.ParseTimeout(message); ok {
+			return eris.ToolReply{Content: b.timeoutMember(ctx, user, cmd)}
+		}
 		if cmd, ok := discordchannels.Parse(message); ok {
-			user, _, _ := strings.Cut(scope, ":")
 			return eris.ToolReply{Content: b.manageChannel(ctx, user, cmd)}
 		}
 	}

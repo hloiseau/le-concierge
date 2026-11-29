@@ -228,20 +228,32 @@ func (c Client) authority(ctx context.Context, user string) (authority, error) {
 		id string
 		m  *member
 	}{{user, &a.caller}, {c.BotID, &a.bot}} {
-		if err := c.request(ctx, "GET", "/guilds/"+a.guild+"/members/"+entry.id, nil, entry.m); err != nil {
+		m, err := c.readMember(ctx, a, entry.id)
+		if err != nil {
 			return a, err
 		}
-		m := entry.m
-		if m.User.ID != entry.id || m.User.Bot != (entry.id == c.BotID) || m.Roles == nil || m.Pending || m.Timeout != nil && m.Timeout.After(time.Now()) {
+		if m.User.Bot != (entry.id == c.BotID) || m.Pending || m.Timeout != nil && m.Timeout.After(time.Now()) {
 			return a, denied
 		}
-		for _, id := range m.Roles {
-			if a.roles[id].ID == "" {
-				return a, denied
-			}
-		}
+		*entry.m = m
 	}
 	return a, nil
+}
+
+func (c Client) readMember(ctx context.Context, a authority, id string) (member, error) {
+	var m member
+	if err := c.request(ctx, "GET", "/guilds/"+a.guild+"/members/"+id, nil, &m); err != nil {
+		return member{}, err
+	}
+	if m.User.ID != id || m.Roles == nil {
+		return member{}, denied
+	}
+	for _, roleID := range m.Roles {
+		if a.roles[roleID].ID == "" {
+			return member{}, denied
+		}
+	}
+	return m, nil
 }
 
 func (a authority) permissions(m member, ch *channel) uint64 {

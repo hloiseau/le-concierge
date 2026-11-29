@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 const (
@@ -86,6 +87,19 @@ func (s *simulation) RoundTrip(r *http.Request) (*http.Response, error) {
 		data = map[string]any{"id": guildID, "owner_id": s.owner, "roles": roles}
 	case strings.HasPrefix(op, "GET /guilds/"+guildID+"/members/"):
 		data = s.members[strings.TrimPrefix(path, "/guilds/"+guildID+"/members/")]
+	case strings.HasPrefix(op, "PATCH /guilds/"+guildID+"/members/"):
+		id := strings.TrimPrefix(path, "/guilds/"+guildID+"/members/")
+		m, ok := s.members[id]
+		var fields map[string]time.Time
+		if !ok || json.NewDecoder(r.Body).Decode(&fields) != nil || len(fields) != 1 || r.Header.Get("X-Audit-Log-Reason") != "eris-timeout-"+callerID {
+			s.t.Fatal("invalid timeout request", id, fields)
+		}
+		until := fields["communication_disabled_until"]
+		if until.IsZero() {
+			s.t.Fatal("missing timeout deadline")
+		}
+		m.Timeout = &until
+		s.members[id], data = m, m
 	case op == "GET /guilds/"+guildID+"/channels":
 		rooms := []channel{}
 		for _, v := range s.rooms {
