@@ -22,6 +22,19 @@ func (c *Client) LookupMedia(ctx context.Context, base, key string, user int64, 
 	return result, nil
 }
 
+// A delegated creation resolves its title internally and never publishes a catalogue list.
+func (c *Client) ResolveRequestTitle(ctx context.Context, base, key string, user int64, query, kind string, year int) (RequestCandidate, error) {
+	m, _, err := c.ResolveMediaReference(ctx, base, key, user, query, kind, year)
+	if err != nil {
+		return RequestCandidate{}, err
+	}
+	title := movieTitle(query)
+	if title == "" || movieTitle(m.Title) != title {
+		return RequestCandidate{}, ErrMediaReference
+	}
+	return m, nil
+}
+
 func (c *Client) MediaByID(ctx context.Context, base, key string, user, id int64, kind string) (RequestCandidate, error) {
 	if id <= 0 || id > 2147483647 || (kind != "movie" && kind != "show") {
 		return RequestCandidate{}, ErrDenied

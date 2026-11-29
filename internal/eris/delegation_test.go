@@ -35,3 +35,24 @@ func TestDelegationCannotTargetPrivateToolsOrUseAnUnverifiedName(t *testing.T) {
 		}
 	}
 }
+
+func TestDelegationByTitleRequiresOneMediaReferenceAndExplicitRecipient(t *testing.T) {
+	call := ToolCall{ID: "delegated-request", Type: "function"}
+	call.Function.Name = "request_media"
+	call.Function.Arguments = `{"targetDiscordId":"22222","query":"Horizon","year":2010,"kind":"movie"}`
+	if p, err := agentPlan(call); err != nil || p.Query != "Horizon" || p.Year != 2010 {
+		t.Fatal("delegated title could not be expressed", p, err)
+	}
+	for _, args := range []string{
+		`{"targetDiscordId":"self","query":"Horizon","kind":"movie"}`,
+		`{"query":"Horizon","kind":"movie"}`,
+		`{"targetDiscordId":"22222","kind":"movie"}`,
+		`{"targetDiscordId":"22222","mediaId":42,"query":"Horizon","kind":"movie"}`,
+		`{"targetDiscordId":"22222","query":"Horizon","kind":"show"}`,
+	} {
+		call.Function.Arguments = args
+		if _, err := agentPlan(call); err == nil {
+			t.Fatal("invalid delegated creation accepted", args)
+		}
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -91,12 +92,25 @@ func (s *Server) erisTool(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	delegated := input.Plan.Action == "request" && s.Config.ErisMediaRequestDelegation.Allows(caller.UserID, input.Plan.TargetDiscordID)
+	if delegated && !s.Config.Admin(caller.UserID) {
+		if !caller.MentionedRequestOwner {
+			fail("mention_beneficiary_to_delegate_not_sent")
+			return
+		}
+		write(s.erisDelegatedCreation(ctx, caller, input.Plan))
+		return
+	}
 	u, err := s.Store.UserByDiscord(ctx, caller.UserID)
 	var grant upstream.Grant
 	if err == nil {
 		grant, err = s.grant(ctx, u)
 	}
 	if err != nil {
+		if delegated && caller.MentionedRequestOwner {
+			write(s.erisDelegatedCreation(ctx, caller, input.Plan))
+			return
+		}
 		write(erisData(map[string]any{"error": "hub_access_required", "accountURL": s.Config.PublicOrigin + "/compte"}))
 		return
 	}
@@ -115,7 +129,7 @@ func (s *Server) erisTool(w http.ResponseWriter, r *http.Request) {
 	}
 	var reply eris.ToolReply
 	if input.Plan.Action == "lookup" || input.Plan.Action == "collection" || input.Plan.Action == "request" {
-		reply = s.erisAgentMedia(ctx, u, owner, input.Plan)
+		reply = s.erisAgentMedia(ctx, owner, input.Plan, func() error { return s.revalidateErisRequestOwner(ctx, u, owner) })
 	} else {
 		reply = s.runErisTool(ctx, owner, grant, caller.UserID, input.Plan, caller.Private)
 	}
@@ -134,15 +148,16 @@ func (s *Server) erisTool(w http.ResponseWriter, r *http.Request) {
 			fail("request_scope_changed")
 			return
 		}
-		reply = erisOwnedRequestResult(reply, u, owner)
+		reply = erisOwnedRequestResult(reply, u.DiscordID, u.Name, owner)
 	}
 	write(reply)
 }
 
 type erisCallerContext struct {
-	UserID, ChannelID, Question, Reference string
-	Private                                bool
-	ReferenceByEris                        bool
+	UserID, Username, ChannelID, Question, Reference string
+	Private                                          bool
+	ReferenceByEris                                  bool
+	MentionedRequestOwner                            bool
 }
 
 func (s *Server) erisCaller(ctx context.Context, in eris.ToolRequest) (erisCallerContext, error) {
@@ -165,7 +180,8 @@ func (s *Server) erisCaller(ctx context.Context, in eris.ToolRequest) (erisCalle
 			return erisCallerContext{}, upstream.ErrDenied
 		}
 		options, _ := discord.CommandOptions(i)
-		return erisCallerContext{UserID: i.Member.User.ID, ChannelID: i.ChannelID, Private: true, Question: options.ChatMessage}, nil
+		return erisCallerContext{UserID: i.Member.User.ID, Username: i.Member.User.Username, ChannelID: i.ChannelID, Private: true, Question: options.ChatMessage,
+			MentionedRequestOwner: mentionsRequestOwner(options.ChatMessage, in.Plan.TargetDiscordID)}, nil
 	}
 	if in.Timestamp != "" || in.Signature != "" || !config.Snowflake(in.ChannelID) || !config.Snowflake(in.MessageID) || (in.ContextMessageID != "" && !config.Snowflake(in.ContextMessageID)) || s.Config.DiscordBotToken == "" {
 		return erisCallerContext{}, upstream.ErrDenied
@@ -211,7 +227,11 @@ func (s *Server) erisCaller(ctx context.Context, in eris.ToolRequest) (erisCalle
 		reference = target.Content
 		referenceByEris = target.Author.Bot
 	}
-	return erisCallerContext{UserID: m.Author.ID, ChannelID: channel.ID, Question: question, Reference: reference, ReferenceByEris: referenceByEris}, nil
+	mentionedOwner := mentionsRequestOwner(question, in.Plan.TargetDiscordID) && slices.ContainsFunc(m.Mentions, func(u *discordgo.User) bool {
+		return u != nil && u.ID == in.Plan.TargetDiscordID
+	})
+	return erisCallerContext{UserID: m.Author.ID, Username: m.Author.Username, ChannelID: channel.ID, Question: question, Reference: reference, ReferenceByEris: referenceByEris,
+		MentionedRequestOwner: mentionedOwner}, nil
 }
 
 func (s *Server) erisEvent(id string) bool {

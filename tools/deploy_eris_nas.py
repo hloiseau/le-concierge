@@ -5,7 +5,7 @@ Configuration, credentials and database contents are never printed.
 """
 import argparse
 import copy
-from contextlib import closing
+from contextlib import closing, contextmanager
 import datetime
 import json
 import os
@@ -21,12 +21,21 @@ REPOSITORY = 'ghcr.io/hloiseau/le-concierge'
 CONTAINERS = ['le-concierge-api', 'le-concierge-bot', 'le-hub', 'eris-runtime', 'eris-auth']
 
 
-def prepare(config, image, hub_image=None, web=None, ouicheur_origin=None):
+def prepare(config, image, hub_image=None, web=None, ouicheur_origin=None, media_request_delegation=None):
     if not re.fullmatch(re.escape(REPOSITORY) + r'@sha256:[a-f0-9]{64}', image):
         raise ValueError('expected an immutable published image')
     updated = copy.deepcopy(config)
     for name in ('api', 'bot'):
         updated['services'][name]['image'] = image
+    if media_request_delegation is not None:
+        pair = re.fullmatch(r'([0-9]{5,24}):([0-9]{5,24})', media_request_delegation)
+        if not pair or pair[1] == pair[2]:
+            raise ValueError('expected two distinct Discord IDs in actor:beneficiary order')
+        environment = updated['services']['api'].setdefault('environment', {})
+        setting = 'ERIS_MEDIA_REQUEST_DELEGATION'
+        if environment.get(setting) not in (None, '', media_request_delegation):
+            raise ValueError('a different media request delegation is already configured')
+        environment[setting] = media_request_delegation
     if hub_image:
         if not re.fullmatch(r'ghcr.io/hloiseau/le-hub@sha256:[a-f0-9]{64}', hub_image):
             raise ValueError('expected immutable Hub image')
@@ -102,6 +111,13 @@ def database_status(root):
     return {'main_schema': version, 'participation_channels': channels}
 
 
+def check_delegation_beneficiary(root, pair):
+    with closing(sqlite3.connect((root / 'concierge.db').as_uri() + '?mode=ro', uri=True)) as db:
+        row = db.execute('SELECT plex_id FROM users WHERE discord_id=?', (pair.split(':')[1],)).fetchone()
+    if not row or not re.fullmatch(r'[1-9][0-9]*', str(row[0])):
+        raise ValueError('delegation beneficiary must already have a linked Plex account')
+
+
 def discord_ready(bot):
     deadline = time.monotonic() + 60
     required = {'Discord mentions ready', 'Discord guild commands updated'}
@@ -135,8 +151,19 @@ def discord_ready(bot):
     return {'gateway_ready': True, 'channel_command_registered': True}
 
 
-def main():
+@contextmanager
+def middleware_client(media_request_delegation):
     from truenas_api_client import Client
+    if media_request_delegation:
+        # TrueNAS 25.10 provides this Unix socket to the local host operator.
+        with Client(uri='ws+unix:///var/run/middleware/middlewared-internal.sock') as client:
+            yield client
+        return
+    with Client() as client:
+        yield client
+
+
+def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', type=Path, required=True)
     parser.add_argument('--revision', required=True)
@@ -146,13 +173,15 @@ def main():
     parser.add_argument('--previous-hub-revision')
     parser.add_argument('--enable-web', action='store_true')
     parser.add_argument('--ouicheur-origin')
+    parser.add_argument('--media-request-delegation', metavar='ACTOR_ID:BENEFICIARY_ID',
+                        help='set one private media creation delegation on the API')
     args = parser.parse_args()
     assert all(re.fullmatch(r'[a-f0-9]{40}', value) for value in (args.revision, args.previous_revision))
     assert bool(args.hub_revision) == bool(args.previous_hub_revision)
     if args.hub_revision:
         assert all(re.fullmatch(r'[a-f0-9]{40}', value) for value in (args.hub_revision, args.previous_hub_revision))
     root = args.root.resolve(strict=True)
-    with Client() as client:
+    with middleware_client(args.media_request_delegation) as client:
         current = client.call('app.config', 'media-hub')
         before = {name: inspect(name) for name in CONTAINERS}
         previous_model = env_model(before['le-concierge-bot'])
@@ -163,11 +192,15 @@ def main():
             assert installed['Config']['Labels']['org.opencontainers.image.revision'] == 'bbd143bc03201205a35b0a1009bf8476e110f16a'
             assert dict(v.split('=', 1) for v in installed['Config']['Env']).get('APP_ORIGIN') == args.ouicheur_origin
         web = web_service(root, secrets.token_hex(32)) if args.enable_web else None
-        prepare(current, REPOSITORY+'@sha256:'+'0'*64, web=web, ouicheur_origin=args.ouicheur_origin)
+        prepare(current, REPOSITORY+'@sha256:'+'0'*64, web=web, ouicheur_origin=args.ouicheur_origin,
+                media_request_delegation=args.media_request_delegation)
         for service, name in zip(('api', 'bot'), CONTAINERS[:2]):
             assert before[name]['Config']['Labels']['org.opencontainers.image.revision'] == args.previous_revision
             assert before[name]['Config']['Image'] == current['services'][service]['image']
         previous_status = database_status(root)
+        if args.media_request_delegation:
+            check_delegation_beneficiary(root, args.media_request_delegation)
+            previous_status['media_request_beneficiary_linked'] = True
         print(json.dumps({'phase': 'preflight', 'previous_revision': args.previous_revision, 'target_revision': args.revision, **previous_status}), flush=True)
         if not args.apply:
             return
@@ -185,7 +218,7 @@ def main():
             hub_image = inspect(tag)
             assert hub_image['Config']['Labels']['org.opencontainers.image.revision'] == args.hub_revision
             hub_pinned = next(value for value in hub_image['RepoDigests'] if value.startswith('ghcr.io/hloiseau/le-hub@sha256:'))
-        updated = prepare(current, pinned, hub_pinned, web, args.ouicheur_origin)
+        updated = prepare(current, pinned, hub_pinned, web, args.ouicheur_origin, args.media_request_delegation)
         subprocess.run(['docker', 'compose', '-f', '-', 'config', '--quiet'], input=json.dumps(updated), text=True, capture_output=True, check=True)
         backups = root / 'ops-backups'
         assert backups.stat().st_mode & 0o777 == 0o700
@@ -233,6 +266,17 @@ def main():
             for name, binary in zip(CONTAINERS[:2], ('api', 'bot')):
                 subprocess.run(['docker', 'exec', name, '/app/' + binary, '--healthcheck'], capture_output=True, check=True)
             status = database_status(root)
+            if args.media_request_delegation:
+                check_delegation_beneficiary(root, args.media_request_delegation)
+                api_env = inspect('le-concierge-api')['Config']['Env']
+                if 'ERIS_MEDIA_REQUEST_DELEGATION=' + args.media_request_delegation not in api_env:
+                    raise RuntimeError('running API delegation differs from the approved pair')
+                probe = subprocess.run(['docker', 'exec', 'le-concierge-api', '/app/manage', 'check-media-delegation'],
+                                       capture_output=True, text=True, check=True)
+                if json.loads(probe.stdout).get('beneficiarySeerrIdentityVerified') is not True:
+                    raise RuntimeError('running API could not verify the delegated Seerr identity')
+                status['media_request_delegation_configured'] = True
+                status['media_request_beneficiary_seerr_verified'] = True
             assert status['main_schema'] == previous_status['main_schema']
             assert env_model(inspect('le-concierge-bot')) == previous_model
             discord = discord_ready(inspect('le-concierge-bot'))

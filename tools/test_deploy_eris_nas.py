@@ -1,14 +1,65 @@
 import copy
-from contextlib import closing
+from contextlib import closing, redirect_stdout
+import io
+import json
 from pathlib import Path, PurePosixPath
 import sqlite3
 import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest.mock import MagicMock, patch
 
-from deploy_eris_nas import backup_database, prepare, web_service
+from deploy_eris_nas import backup_database, check_delegation_beneficiary, main, prepare, web_service
 
 
 class DeployErisNASTest(unittest.TestCase):
+    def test_private_pair_preflight_uses_host_connection_and_only_reads(self):
+        revision = 'a' * 40
+        image = 'ghcr.io/hloiseau/le-concierge@sha256:' + 'b' * 64
+        config = {'services': {'api': {'image': image}, 'bot': {'image': image}}}
+        inspected = {'Config': {'Labels': {'org.opencontainers.image.revision': revision}, 'Image': image,
+                                'Env': ['ERIS_PROTOCOL=responses', 'ERIS_PROFILE=v2', 'ERIS_MODEL=test']}}
+        factory = MagicMock()
+        middleware = factory.return_value.__enter__.return_value
+        middleware.call.return_value = config
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory() as directory:
+            arguments = ['deploy', '--root', directory, '--revision', revision, '--previous-revision', revision,
+                         '--media-request-delegation', '11111:22222']
+            with (patch.dict('sys.modules', truenas_api_client=SimpleNamespace(Client=factory)),
+                  patch('sys.argv', arguments), patch('deploy_eris_nas.inspect', return_value=inspected),
+                  patch('deploy_eris_nas.database_status', return_value={'main_schema': 9}),
+                  patch('deploy_eris_nas.check_delegation_beneficiary') as check, redirect_stdout(out)):
+                main()
+            check.assert_called_once_with(Path(directory).resolve(), '11111:22222')
+        factory.assert_called_once_with(uri='ws+unix:///var/run/middleware/middlewared-internal.sock')
+        middleware.call.assert_called_once_with('app.config', 'media-hub')
+        self.assertEqual(json.loads(out.getvalue()), {'phase': 'preflight', 'previous_revision': revision,
+                         'target_revision': revision, 'main_schema': 9, 'media_request_beneficiary_linked': True})
+        self.assertNotIn('environment', config['services']['api'])
+
+    def test_media_delegation_changes_only_the_explicit_api_setting(self):
+        image = 'ghcr.io/hloiseau/le-concierge@sha256:' + 'a' * 64
+        config = {'services': {'api': {'image': image, 'environment': {'ADMIN_DISCORD_IDS': '33333'}},
+                               'bot': {'image': image}, 'hub': {'image': 'keep'}}}
+        expected = copy.deepcopy(config)
+        expected['services']['api']['environment']['ERIS_MEDIA_REQUEST_DELEGATION'] = '11111:22222'
+        for before in (config, expected):
+            self.assertEqual(prepare(before, image, media_request_delegation='11111:22222'), expected)
+        for other in ('11111:33333', '11111:11111', '*:22222', 'invalid'):
+            with self.assertRaises(ValueError):
+                prepare(expected, image, media_request_delegation=other)
+        self.assertNotIn('ERIS_MEDIA_REQUEST_DELEGATION', config['services']['api']['environment'])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with closing(sqlite3.connect(root / 'concierge.db')) as db:
+                db.execute('CREATE TABLE users(discord_id TEXT, plex_id TEXT)')
+                db.execute("INSERT INTO users VALUES('22222', '22')")
+                db.commit()
+            check_delegation_beneficiary(root, '11111:22222')
+            with self.assertRaises(ValueError):
+                check_delegation_beneficiary(root, '22222:11111')
+
     def test_only_api_and_bot_images_change(self):
         config = {'services': {name: {'image': 'previous-' + name, 'environment': {'PRIVATE': 'keep'}, 'volumes': ['keep']} for name in ('api', 'bot', 'hub', 'eris', 'eris-auth')}, 'networks': {'keep': {}}}
         original = copy.deepcopy(config)

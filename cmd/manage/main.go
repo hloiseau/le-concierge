@@ -19,7 +19,7 @@ func main() {
 }
 func run() error {
 	if len(os.Args) < 2 {
-		return fmt.Errorf("usage: manage link-seerr|unlink|backup|check-sources [flags]")
+		return fmt.Errorf("usage: manage link-seerr|unlink|backup|check-sources|check-media-delegation [flags]")
 	}
 	command := os.Args[1]
 	f := flag.NewFlagSet(command, flag.ContinueOnError)
@@ -31,13 +31,19 @@ func run() error {
 	if e := f.Parse(os.Args[2:]); e != nil {
 		return e
 	}
-	if command == "check-sources" {
+	if command == "check-sources" || command == "check-media-delegation" {
 		c, err := config.Load()
 		if err != nil {
 			return err
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
+		if command == "check-media-delegation" {
+			if *dbpath != "" {
+				c.DatabasePath = *dbpath
+			}
+			return checkMediaDelegation(ctx, c, upstream.New(), os.Stdout)
+		}
 		return checkSources(ctx, c, upstream.New(), *plexUser, os.Stdout)
 	}
 	if *dbpath == "" {

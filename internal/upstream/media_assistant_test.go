@@ -103,6 +103,33 @@ func TestRequestsUseVerifiedMemberAndNeverOverridePermissions(t *testing.T) {
 	}
 }
 
+func TestDelegationTitleResolutionRequiresAnExactUnambiguousMatch(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.Header.Get("X-Api-User") != "3" {
+			t.Error("unexpected request during title resolution")
+		}
+		switch r.URL.Path {
+		case "/api/v1/auth/me":
+			_, _ = w.Write([]byte(`{"id":3}`))
+		case "/api/v1/search":
+			_, _ = w.Write([]byte(`{"results":[{"id":11,"mediaType":"movie","title":"Horizon","releaseDate":"2010-01-01"},{"id":12,"mediaType":"movie","title":"Horizon","releaseDate":"2020-01-01"}]}`))
+		default:
+			t.Error("unexpected endpoint", r.URL.Path)
+		}
+	}))
+	defer server.Close()
+	for _, tc := range []struct {
+		title string
+		year  int
+		want  int64
+	}{{"Horizon", 2010, 11}, {"Horizon", 0, 0}, {"Horizons", 2010, 0}, {"Horizon", 2000, 0}} {
+		m, err := New().ResolveRequestTitle(context.Background(), server.URL, "key", 3, tc.title, "movie", tc.year)
+		if m.ID != tc.want || (tc.want == 0 && !errors.Is(err, ErrMediaReference)) || (tc.want != 0 && err != nil) {
+			t.Errorf("%s/%d: got %d, %v", tc.title, tc.year, m.ID, err)
+		}
+	}
+}
+
 func TestRequestSearchDiscardsOtherPeoplesRequests(t *testing.T) {
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-Api-User") != "2" {
