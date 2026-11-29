@@ -40,6 +40,8 @@ services:
       # Secret OAuth2, different du token de bot. Vide = liaison Discord desactivee (Plex reste disponible).
       DISCORD_CLIENT_SECRET: ''
       ADMIN_DISCORD_IDS: ''
+      # Facultatif : ID Discord du mandataire:ID Discord du bénéficiaire pour les ajouts Eris.
+      ERIS_MEDIA_REQUEST_DELEGATION: ''
       # DM de rappel facultatifs : activation serveur ET consentement individuel.
       DISCORD_DMS_ENABLED: 'false'
       # Salon de rappels : mentions des demandeurs Seerr, independant des DM.

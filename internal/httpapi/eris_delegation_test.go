@@ -5,21 +5,35 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/hloiseau/le-concierge/internal/config"
 	"github.com/hloiseau/le-concierge/internal/eris"
 	"github.com/hloiseau/le-concierge/internal/upstream"
 )
 
-func TestErisAdminDelegatesMediaToTheActualRecipient(t *testing.T) {
-	for _, action := range []string{"request", "status"} {
-		t.Run(action, func(t *testing.T) {
+func TestErisDelegatesMediaToTheActualRecipient(t *testing.T) {
+	for _, tc := range []struct {
+		name, action, wantStatus string
+		admin                    bool
+	}{
+		{name: "administrator creates", action: "request", wantStatus: "created", admin: true},
+		{name: "administrator reads", action: "status", admin: true},
+		{name: "delegate creates", action: "request", wantStatus: "created"},
+		{name: "delegate gets mismatched receipt", action: "request", wantStatus: "outcome_unknown_do_not_retry"},
+		{name: "Seerr denies beneficiary", action: "request", wantStatus: "denied"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			s := fixture(t)
 			seed(t, s, "11111", true)
 			seed(t, s, "22222", true)
-			s.Config.AdminIDs = []string{"11111"}
+			if tc.admin {
+				s.Config.AdminIDs = []string{"11111"}
+				s.Config.ErisMediaRequestDelegation = &config.MediaRequestDelegation{ActorDiscordID: "33333", OwnerDiscordID: "22222"}
+			} else {
+				s.Config.ErisMediaRequestDelegation = &config.MediaRequestDelegation{ActorDiscordID: "11111", OwnerDiscordID: "22222"}
+			}
 			s.Config.BotAPISecret = strings.Repeat("s", 32)
 			posts, reads := 0, 0
 			s.Upstream.HTTP.Transport = transportFunc(func(r *http.Request) (*http.Response, error) {
@@ -35,8 +49,14 @@ func TestErisAdminDelegatesMediaToTheActualRecipient(t *testing.T) {
 					return response(200, `{"pageInfo":{"results":1},"results":[{"id":415,"type":"movie","status":2,"requestedBy":{"id":3},"media":{"tmdbId":270946}}]}`), nil
 				case "/api/v1/request":
 					posts++
-					if r.Header.Get("X-Api-User") != "3" {
-						t.Error("request still belongs to Hugo")
+					if r.Method != http.MethodPost || r.Header.Get("X-Api-User") != "3" {
+						t.Error("request not submitted as its beneficiary")
+					}
+					switch tc.wantStatus {
+					case "denied":
+						return response(http.StatusForbidden, `{}`), nil
+					case "outcome_unknown_do_not_retry":
+						return response(201, `{"id":415,"type":"movie","requestedBy":{"id":2},"media":{"tmdbId":270946}}`), nil
 					}
 					return response(201, `{"id":415,"type":"movie","requestedBy":{"id":3},"media":{"tmdbId":270946}}`), nil
 				default:
@@ -44,24 +64,14 @@ func TestErisAdminDelegatesMediaToTheActualRecipient(t *testing.T) {
 					return response(500, `{}`), nil
 				}
 			})
-			p := eris.Plan{Action: action}
-			if action == "request" {
+			p := eris.Plan{Action: tc.action, TargetDiscordID: "22222"}
+			if tc.action == "request" {
 				p.MediaID, p.Kind = 270946, "movie"
 			}
 			body := strings.Replace(erisSlash, "Arrival", "Demande les Pingouins pour <@22222>", 1)
-			in := signedErisTool(t, s, p, body)
-			in.CallID = "tool-1"
-			raw, _ := json.Marshal(in)
-			var envelope map[string]any
-			json.Unmarshal(raw, &envelope)
-			envelope["plan"].(map[string]any)["targetDiscordId"] = "22222"
-			raw, _ = json.Marshal(envelope)
-			r := httptest.NewRequest("POST", "/internal/eris", strings.NewReader(string(raw)))
-			r.Header.Set("Authorization", "Bearer "+s.Config.BotAPISecret)
-			w := httptest.NewRecorder()
-			s.Handler().ServeHTTP(w, r)
-			if w.Code != 200 || action == "request" && posts != 1 || action == "status" && reads != 1 {
-				t.Fatalf("delegated %s failed: http=%d posts=%d reads=%d body=%s", action, w.Code, posts, reads, w.Body)
+			w := callErisTool(s, signedErisTool(t, s, p, body))
+			if w.Code != 200 || tc.action == "request" && (posts != 1 || reads != 0) || tc.action == "status" && (reads != 1 || posts != 0) {
+				t.Fatalf("delegated %s failed: http=%d posts=%d reads=%d body=%s", tc.action, w.Code, posts, reads, w.Body)
 			}
 			var reply eris.ToolReply
 			if json.Unmarshal(w.Body.Bytes(), &reply) != nil {
@@ -74,19 +84,74 @@ func TestErisAdminDelegatesMediaToTheActualRecipient(t *testing.T) {
 				ActedBy struct {
 					DiscordID string `json:"discordId"`
 				} `json:"actedBy"`
-				Delegated bool `json:"delegated"`
-				Verified  bool `json:"requestOwnerVerified"`
+				Delegated bool   `json:"delegated"`
+				Verified  bool   `json:"requestOwnerVerified"`
+				Status    string `json:"status"`
 			}
-			if json.Unmarshal([]byte(reply.Content), &facts) != nil || facts.RequestOwner.DiscordID != "22222" || facts.ActedBy.DiscordID != "11111" || !facts.Delegated || !facts.Verified {
-				t.Fatal("model did not receive the actual verified owner", reply.Content)
+			if json.Unmarshal([]byte(reply.Content), &facts) != nil || facts.RequestOwner.DiscordID != "22222" || facts.ActedBy.DiscordID != "11111" || !facts.Delegated {
+				t.Fatal("missing or incorrect author and beneficiary", reply.Content)
+			}
+			wantVerified := tc.action == "status" || tc.wantStatus == "created"
+			if facts.Verified != wantVerified || facts.Status != tc.wantStatus {
+				t.Fatal("receipt or ownership verification disagrees with Seerr", reply.Content)
 			}
 		})
 	}
 }
 
+func TestErisMediaRequestDelegationScope(t *testing.T) {
+	for _, tc := range []struct{ action, actor, owner string }{
+		{"status", "11111", "22222"},
+		{"request", "11111", "33333"},
+		{"request", "33333", "22222"},
+		{"request", "22222", "11111"},
+	} {
+		t.Run(tc.action+"/"+tc.actor+"/"+tc.owner, func(t *testing.T) {
+			s := fixture(t)
+			for _, id := range []string{"11111", "22222", "33333"} {
+				seed(t, s, id, true)
+			}
+			s.Config.ErisMediaRequestDelegation = &config.MediaRequestDelegation{ActorDiscordID: "11111", OwnerDiscordID: "22222"}
+			s.Config.BotAPISecret = strings.Repeat("s", 32)
+			s.Upstream.HTTP.Transport = transportFunc(func(r *http.Request) (*http.Response, error) {
+				t.Fatal("delegation outside its scope reached an upstream service", r.URL.Path)
+				return nil, nil
+			})
+			p := eris.Plan{Action: tc.action, TargetDiscordID: tc.owner}
+			if tc.action == "request" {
+				p.MediaID, p.Kind = 270946, "movie"
+			}
+			body := strings.NewReplacer("11111", tc.actor, "Arrival", "Pour <@"+tc.owner+">").Replace(erisSlash)
+			w := callErisTool(s, signedErisTool(t, s, p, body))
+			if w.Code != 200 || !strings.Contains(w.Body.String(), "admin_required_for_other_member") {
+				t.Fatal("expected delegation denial", w.Code, w.Body)
+			}
+		})
+	}
+}
+
+func TestErisMediaRequestDelegationKeepsPersonalRequests(t *testing.T) {
+	s := fixture(t)
+	s.Config.ErisMediaRequestDelegation = &config.MediaRequestDelegation{ActorDiscordID: "11111", OwnerDiscordID: "22222"}
+	for _, id := range []string{"11111", "22222"} {
+		seed(t, s, id, true)
+		ctx := context.Background()
+		actor, err := s.Store.UserByDiscord(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, target := range []string{"self", id} {
+			owner, code := s.erisRequestOwner(ctx, actor, eris.Plan{Action: "request", TargetDiscordID: target})
+			if code != "" || owner.ID != actor.ID {
+				t.Fatal("a personal request changed owner", code)
+			}
+		}
+	}
+}
+
 func TestErisDelegationNeverFallsBackToTheCallerOrExposesRevokedData(t *testing.T) {
 	for _, action := range []string{"request", "status"} {
-		for _, state := range []string{"not admin", "unknown recipient", "recipient unlinked", "actor revoked", "admin revoked", "recipient removed"} {
+		for _, state := range []string{"not admin", "unknown recipient", "recipient unlinked", "actor revoked", "admin revoked", "pair revoked", "recipient removed"} {
 			t.Run(action+"/"+state, func(t *testing.T) {
 				s := fixture(t)
 				seed(t, s, "11111", true)
@@ -95,6 +160,10 @@ func TestErisDelegationNeverFallsBackToTheCallerOrExposesRevokedData(t *testing.
 				s.Config.BotAPISecret = strings.Repeat("s", 32)
 				if state == "not admin" {
 					s.Config.AdminIDs = nil
+				}
+				if state == "pair revoked" {
+					s.Config.AdminIDs = nil
+					s.Config.ErisMediaRequestDelegation = &config.MediaRequestDelegation{ActorDiscordID: "11111", OwnerDiscordID: "22222"}
 				}
 				if state == "recipient unlinked" {
 					s.Store.Delete(context.Background(), "22222")
@@ -108,6 +177,8 @@ func TestErisDelegationNeverFallsBackToTheCallerOrExposesRevokedData(t *testing.
 						s.mu.Unlock()
 					case "admin revoked":
 						s.Config.AdminIDs = nil
+					case "pair revoked":
+						s.Config.ErisMediaRequestDelegation = nil
 					case "recipient removed":
 						s.Store.Delete(context.Background(), "22222")
 					}

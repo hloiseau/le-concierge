@@ -7,6 +7,32 @@ import (
 	"testing"
 )
 
+func TestErisMediaRequestDelegationConfig(t *testing.T) {
+	t.Setenv("APP_ENV", "development")
+	t.Setenv("PUBLIC_ORIGIN", "http://localhost:3000")
+	t.Setenv("ADMIN_DISCORD_IDS", "33333")
+	t.Setenv("ERIS_MEDIA_REQUEST_DELEGATION", "")
+	c, err := Load()
+	if err != nil || c.ErisMediaRequestDelegation != nil {
+		t.Fatal("empty configuration must leave delegation disabled", err)
+	}
+	t.Setenv("ERIS_MEDIA_REQUEST_DELEGATION", "11111:22222")
+	c, err = Load()
+	want := MediaRequestDelegation{ActorDiscordID: "11111", OwnerDiscordID: "22222"}
+	if err != nil || c.ErisMediaRequestDelegation == nil || *c.ErisMediaRequestDelegation != want {
+		t.Fatal("wrong media request delegation", err)
+	}
+	if c.Admin("11111") || c.Admin("22222") || !c.Admin("33333") {
+		t.Fatal("media request delegation changed the administrators")
+	}
+	for _, invalid := range []string{"alice:bob", "11111", ":22222", "11111:", "*:22222", "11111:*", "11111:11111", "11111:22222,33333:44444"} {
+		t.Setenv("ERIS_MEDIA_REQUEST_DELEGATION", invalid)
+		if _, err := Load(); err == nil {
+			t.Errorf("invalid media request delegation accepted: %q", invalid)
+		}
+	}
+}
+
 func TestErisConfigurationRequiresExplicitEndpointAndKey(t *testing.T) {
 	t.Setenv("APP_ENV", "development")
 	t.Setenv("PUBLIC_ORIGIN", "http://localhost:3000")

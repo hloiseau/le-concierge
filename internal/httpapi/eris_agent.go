@@ -37,7 +37,7 @@ func (s *Server) erisAgentMedia(ctx context.Context, actor, owner store.User, p 
 	if err != nil {
 		return erisData(map[string]string{"error": "media_identity_unverified", "outcome": "not_sent"})
 	}
-	if err = s.revalidateErisRequestOwner(ctx, actor, owner); err != nil {
+	if err = s.revalidateErisRequestOwner(ctx, actor, owner, p.Action); err != nil {
 		return erisData(map[string]string{"error": "access_expired", "outcome": "not_sent"})
 	}
 	request := erisMediaRequest{UserID: owner.ID, SeerrID: member, Candidate: candidate, Seasons: p.Seasons}

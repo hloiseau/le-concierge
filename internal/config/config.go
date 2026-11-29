@@ -23,6 +23,12 @@ type Service struct {
 	URL         string `json:"url,omitempty"`
 	Category    string `json:"category"`
 }
+
+type MediaRequestDelegation struct {
+	ActorDiscordID string
+	OwnerDiscordID string
+}
+
 type Config struct {
 	ErisProfile, ErisProtocol, ErisMemoryPath, ErisKeyFile                                  string
 	DiscordBotName, ErisAPIURL, ErisAPIKey, ErisModel                                       string
@@ -43,6 +49,7 @@ type Config struct {
 	GrimmoryURL, ShelfmarkURL, MetricsFile, ToparrURL                                       string
 	MonitoringEnabled                                                                       bool
 	AdminIDs                                                                                []string
+	ErisMediaRequestDelegation                                                              *MediaRequestDelegation
 	DiscordDMsEnabled                                                                       bool
 	DiscordMessageContent                                                                   bool
 	DiscordNotificationChannelID                                                            string
@@ -300,6 +307,13 @@ func Load() (Config, error) {
 			}
 			c.AdminIDs = append(c.AdminIDs, id)
 		}
+	}
+	if pair := strings.TrimSpace(os.Getenv("ERIS_MEDIA_REQUEST_DELEGATION")); pair != "" {
+		actor, owner, ok := strings.Cut(pair, ":")
+		if !ok || !Snowflake(actor) || !Snowflake(owner) || actor == owner {
+			return c, errors.New("ERIS_MEDIA_REQUEST_DELEGATION requires two distinct Discord IDs in actor:owner order")
+		}
+		c.ErisMediaRequestDelegation = &MediaRequestDelegation{ActorDiscordID: actor, OwnerDiscordID: owner}
 	}
 	c.Services = []Service{{ID: "plex", Name: "Plex", Description: "Films et séries", Category: "watch"}, {ID: "seerr", Name: "Seerr", Description: "Demander un film ou une série", Category: "watch"}, {ID: "downloadarr", Name: "Downloadarr", Description: "Emporter vos contenus", Category: "tools"}, {ID: "torrent-watch", Name: "Torrent Watch", Description: "Suivre les téléchargements", Category: "tools"}, {ID: "shelfmark", Name: "Shelfmark", Description: "Demander une lecture", Category: "read"}, {ID: "grimmory", Name: "Grimmory", Description: "Livres et mangas", Category: "read"}}
 	if raw := os.Getenv("SERVICE_LINKS_JSON"); raw != "" {

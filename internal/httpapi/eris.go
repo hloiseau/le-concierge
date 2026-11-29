@@ -107,7 +107,7 @@ func (s *Server) erisTool(w http.ResponseWriter, r *http.Request) {
 	owner := u
 	if input.Plan.Action == "request" || input.Plan.Action == "status" {
 		var code string
-		owner, code = s.erisRequestOwner(ctx, u, input.Plan.TargetDiscordID)
+		owner, code = s.erisRequestOwner(ctx, u, input.Plan)
 		if code != "" {
 			fail(code)
 			return
@@ -130,7 +130,7 @@ func (s *Server) erisTool(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if input.Plan.Action == "request" || input.Plan.Action == "status" {
-		if err := s.revalidateErisRequestOwner(ctx, u, owner); err != nil {
+		if err := s.revalidateErisRequestOwner(ctx, u, owner, input.Plan.Action); err != nil {
 			fail("request_scope_changed")
 			return
 		}
