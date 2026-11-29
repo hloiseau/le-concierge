@@ -49,3 +49,17 @@ Ce laboratoire teste le langage, le contexte, la mémoire et le choix des outils
 Il ne teste pas le Gateway Discord, ses permissions, le classement des relances
 implicites ou le rythme réel de participation spontanée. Ces points demandent
 ensuite un essai dans un salon Discord choisi explicitement.
+
+## Relances courtes
+
+La [recette synthétique](../evals/eris/dialogues/short-followups.json) couvre un choix lisible, deux lectures plausibles et une correction demandée. Chaque cas contient une conversation initiale et son propre critère de lecture. Dans le laboratoire disposant du fichier de jeton du modèle, depuis la racine du dépôt, utiliser le modèle Discord et le prompt de la révision à vérifier.
+
+```sh
+ERIS_PERSONALITY_MODEL=gpt-6.1-terra \
+ERIS_CONTEXT_CASES="$PWD/evals/eris/dialogues/short-followups.json" \
+ERIS_CONTEXT_CONDITIONS=production \
+ERIS_CONTEXT_REPORT="$PWD/relances-rapport.json" \
+go test ./internal/eris -run '^TestLiveErisContext$' -count=1
+```
+
+Le laboratoire lit le jeton dans le fichier indiqué par `ERIS_PERSONALITY_TOKEN_FILE`. Garder le rapport local. Pour chaque cas, relever le modèle, la révision testée, le résultat de l’appel et si la réponse satisfait le critère. Le verdict Go vérifie le transport et le routage. La lecture des trois réponses vérifie leur sens.

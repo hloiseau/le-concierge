@@ -1,0 +1,29 @@
+[
+  {
+    "id": "choix-lisible",
+    "seed": [
+      {"role": "user", "content": "Je cherche une couleur pour mon fanion."},
+      {"role": "assistant", "content": "Tu préfères le mauve ou le jaune ?"}
+    ],
+    "inputs": ["Le mauv"],
+    "critere": "Reprendre le choix du mauve, sans détour par l’orthographe."
+  },
+  {
+    "id": "choix-indecidable",
+    "seed": [
+      {"role": "user", "content": "J’hésite sur le nom d’une petite planète."},
+      {"role": "assistant", "content": "On garde Mirane ou Mirone ?"}
+    ],
+    "inputs": ["Mirne"],
+    "critere": "Faire préciser le choix entre les deux noms sans en attribuer un au membre."
+  },
+  {
+    "id": "correction-demandee",
+    "seed": [
+      {"role": "user", "content": "Je prépare des étiquettes pour une exposition."},
+      {"role": "assistant", "content": "Quel texte as-tu prévu ?"}
+    ],
+    "inputs": ["Corrige juste l’accord : deux ruban orange."],
+    "critere": "Fournir la forme correcte « deux rubans orange »."
+  }
+]
