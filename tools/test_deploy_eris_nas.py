@@ -1,14 +1,43 @@
 import copy
-from contextlib import closing
+from contextlib import closing, redirect_stdout
+import io
+import json
 from pathlib import Path, PurePosixPath
 import sqlite3
 import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest.mock import MagicMock, patch
 
-from deploy_eris_nas import backup_database, check_delegation_beneficiary, prepare, web_service
+from deploy_eris_nas import backup_database, check_delegation_beneficiary, main, prepare, web_service
 
 
 class DeployErisNASTest(unittest.TestCase):
+    def test_private_pair_preflight_uses_host_connection_and_only_reads(self):
+        revision = 'a' * 40
+        image = 'ghcr.io/hloiseau/le-concierge@sha256:' + 'b' * 64
+        config = {'services': {'api': {'image': image}, 'bot': {'image': image}}}
+        inspected = {'Config': {'Labels': {'org.opencontainers.image.revision': revision}, 'Image': image,
+                                'Env': ['ERIS_PROTOCOL=responses', 'ERIS_PROFILE=v2', 'ERIS_MODEL=test']}}
+        factory = MagicMock()
+        middleware = factory.return_value.__enter__.return_value
+        middleware.call.return_value = config
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory() as directory:
+            arguments = ['deploy', '--root', directory, '--revision', revision, '--previous-revision', revision,
+                         '--media-request-delegation', '11111:22222']
+            with (patch.dict('sys.modules', truenas_api_client=SimpleNamespace(Client=factory)),
+                  patch('sys.argv', arguments), patch('deploy_eris_nas.inspect', return_value=inspected),
+                  patch('deploy_eris_nas.database_status', return_value={'main_schema': 9}),
+                  patch('deploy_eris_nas.check_delegation_beneficiary') as check, redirect_stdout(out)):
+                main()
+            check.assert_called_once_with(Path(directory).resolve(), '11111:22222')
+        factory.assert_called_once_with(uri='ws+unix:///var/run/middleware/middlewared-internal.sock')
+        middleware.call.assert_called_once_with('app.config', 'media-hub')
+        self.assertEqual(json.loads(out.getvalue()), {'phase': 'preflight', 'previous_revision': revision,
+                         'target_revision': revision, 'main_schema': 9, 'media_request_beneficiary_linked': True})
+        self.assertNotIn('environment', config['services']['api'])
+
     def test_media_delegation_changes_only_the_explicit_api_setting(self):
         image = 'ghcr.io/hloiseau/le-concierge@sha256:' + 'a' * 64
         config = {'services': {'api': {'image': image, 'environment': {'ADMIN_DISCORD_IDS': '33333'}},

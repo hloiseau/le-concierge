@@ -5,7 +5,7 @@ Configuration, credentials and database contents are never printed.
 """
 import argparse
 import copy
-from contextlib import closing
+from contextlib import closing, contextmanager
 import datetime
 import json
 import os
@@ -151,8 +151,19 @@ def discord_ready(bot):
     return {'gateway_ready': True, 'channel_command_registered': True}
 
 
-def main():
+@contextmanager
+def middleware_client(media_request_delegation):
     from truenas_api_client import Client
+    if media_request_delegation:
+        # TrueNAS 25.10 provides this Unix socket to the local host operator.
+        with Client(uri='ws+unix:///var/run/middleware/middlewared-internal.sock') as client:
+            yield client
+        return
+    with Client() as client:
+        yield client
+
+
+def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', type=Path, required=True)
     parser.add_argument('--revision', required=True)
@@ -170,7 +181,7 @@ def main():
     if args.hub_revision:
         assert all(re.fullmatch(r'[a-f0-9]{40}', value) for value in (args.hub_revision, args.previous_hub_revision))
     root = args.root.resolve(strict=True)
-    with Client() as client:
+    with middleware_client(args.media_request_delegation) as client:
         current = client.call('app.config', 'media-hub')
         before = {name: inspect(name) for name in CONTAINERS}
         previous_model = env_model(before['le-concierge-bot'])
