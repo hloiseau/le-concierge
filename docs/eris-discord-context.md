@@ -30,6 +30,8 @@ Limites : l'animation complète et les vidéos MP4 ne sont pas analysées ; un a
 
 ## Vérifications
 
+Un bug, une question restée sans réponse ou un problème de comportement observé dans un échange peut être rattaché à une issue par l’agent de maintenance. [Signaler un problème et retrouver son contexte](eris-signalements.md)
+
 Les tests Go couvrent les noms, les mentions, le changement d'auteur, l'isolement privé/salon, l'expiration, les plafonds, l'oubli, les réponses non livrées, les titres d'un autre membre, la forme Responses et l'absence de rétention des images. Les tests du transport Discord couvrent les hôtes autorisés, l'absence de jeton dans la lecture CDN, les redirections, les tailles, l'ordre des frames et le repli sur la première image. Ils vérifient aussi les aperçus retardés et le refus d'une relecture dont l'auteur ne correspond pas.
 
 Ces tests simulent Discord, les CDN et le modèle. Ils ne remplacent pas une recette réelle avec deux membres et un GIF sur la connexion du NAS. Le lien Klipy signalé a refusé l'accès depuis l'environnement de développement ; aucun test ne prétend avoir analysé ce GIF précis.
