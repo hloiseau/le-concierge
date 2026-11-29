@@ -87,6 +87,13 @@ func TestRecentDialogueNotRepeatedAsMemory(t *testing.T) {
 	if count != 1 {
 		t.Fatalf("previous assistant reply appears in %d prompt messages; want one chronological occurrence", count)
 	}
+	followup := prompts[1]
+	if followup[0].Role != "system" || !strings.Contains(followup[0].Content, characterRules) {
+		t.Fatal("Discord follow-up lost the character rules")
+	}
+	if last := followup[len(followup)-1]; last.Role != "user" || last.Content != "Il fonctionne mieux ?" {
+		t.Fatal("latest follow-up is no longer the final user message")
+	}
 }
 
 func TestDurableEpisodeDedupKeepsOtherAuthorsAndMissingContext(t *testing.T) {
