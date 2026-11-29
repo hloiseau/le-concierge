@@ -161,6 +161,12 @@ func (c *Client) seerrMember(ctx context.Context, base, key string, user int64) 
 	return headers, nil
 }
 
+// VerifySeerrMember checks the effective request identity without creating media.
+func (c *Client) VerifySeerrMember(ctx context.Context, base, key string, user int64) error {
+	_, err := c.seerrMember(ctx, base, key, user)
+	return err
+}
+
 // SearchRequestCandidates returns public catalogue fields only, never mediaInfo.requests.
 func (c *Client) SearchRequestCandidates(ctx context.Context, base, key string, user int64, query, kind string) ([]RequestCandidate, error) {
 	return c.searchRequestCandidates(ctx, base, key, user, query, kind, 3)

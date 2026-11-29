@@ -5,10 +5,32 @@ import sqlite3
 import tempfile
 import unittest
 
-from deploy_eris_nas import backup_database, prepare, web_service
+from deploy_eris_nas import backup_database, check_delegation_beneficiary, prepare, web_service
 
 
 class DeployErisNASTest(unittest.TestCase):
+    def test_media_delegation_changes_only_the_explicit_api_setting(self):
+        image = 'ghcr.io/hloiseau/le-concierge@sha256:' + 'a' * 64
+        config = {'services': {'api': {'image': image, 'environment': {'ADMIN_DISCORD_IDS': '33333'}},
+                               'bot': {'image': image}, 'hub': {'image': 'keep'}}}
+        expected = copy.deepcopy(config)
+        expected['services']['api']['environment']['ERIS_MEDIA_REQUEST_DELEGATION'] = '11111:22222'
+        for before in (config, expected):
+            self.assertEqual(prepare(before, image, media_request_delegation='11111:22222'), expected)
+        for other in ('11111:33333', '11111:11111', '*:22222', 'invalid'):
+            with self.assertRaises(ValueError):
+                prepare(expected, image, media_request_delegation=other)
+        self.assertNotIn('ERIS_MEDIA_REQUEST_DELEGATION', config['services']['api']['environment'])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with closing(sqlite3.connect(root / 'concierge.db')) as db:
+                db.execute('CREATE TABLE users(discord_id TEXT, plex_id TEXT)')
+                db.execute("INSERT INTO users VALUES('22222', '22')")
+                db.commit()
+            check_delegation_beneficiary(root, '11111:22222')
+            with self.assertRaises(ValueError):
+                check_delegation_beneficiary(root, '22222:11111')
+
     def test_only_api_and_bot_images_change(self):
         config = {'services': {name: {'image': 'previous-' + name, 'environment': {'PRIVATE': 'keep'}, 'volumes': ['keep']} for name in ('api', 'bot', 'hub', 'eris', 'eris-auth')}, 'networks': {'keep': {}}}
         original = copy.deepcopy(config)

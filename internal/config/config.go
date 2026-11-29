@@ -29,6 +29,10 @@ type MediaRequestDelegation struct {
 	OwnerDiscordID string
 }
 
+func (d *MediaRequestDelegation) Allows(actor, owner string) bool {
+	return d != nil && d.ActorDiscordID == actor && d.OwnerDiscordID == owner
+}
+
 type Config struct {
 	ErisProfile, ErisProtocol, ErisMemoryPath, ErisKeyFile                                  string
 	DiscordBotName, ErisAPIURL, ErisAPIKey, ErisModel                                       string

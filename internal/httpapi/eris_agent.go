@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 
 	"github.com/hloiseau/le-concierge/internal/eris"
 	"github.com/hloiseau/le-concierge/internal/store"
@@ -14,7 +15,7 @@ func erisData(value any) eris.ToolReply {
 	return eris.ToolReply{Content: string(raw)}
 }
 
-func (s *Server) erisAgentMedia(ctx context.Context, actor, owner store.User, p eris.Plan) eris.ToolReply {
+func (s *Server) erisAgentMedia(ctx context.Context, owner store.User, p eris.Plan, authorizeCreation func() error) eris.ToolReply {
 	member, err := s.resolveSeerr(ctx, owner)
 	if err != nil {
 		return erisData(map[string]string{"error": "seerr_access_unavailable"})
@@ -33,11 +34,19 @@ func (s *Server) erisAgentMedia(ctx context.Context, actor, owner store.User, p 
 			Candidates []upstream.RequestCandidate `json:"candidates"`
 		}{candidates})
 	}
-	candidate, err := s.Upstream.MediaByID(ctx, s.Config.SeerrURL, s.Config.SeerrAPIKey, member, p.MediaID, p.Kind)
+	var candidate upstream.RequestCandidate
+	if p.Query != "" {
+		candidate, err = s.Upstream.ResolveRequestTitle(ctx, s.Config.SeerrURL, s.Config.SeerrAPIKey, member, p.Query, p.Kind, p.Year)
+		if errors.Is(err, upstream.ErrMediaReference) {
+			return erisFailure("clarify_exact_title_or_year_not_sent")
+		}
+	} else {
+		candidate, err = s.Upstream.MediaByID(ctx, s.Config.SeerrURL, s.Config.SeerrAPIKey, member, p.MediaID, p.Kind)
+	}
 	if err != nil {
 		return erisData(map[string]string{"error": "media_identity_unverified", "outcome": "not_sent"})
 	}
-	if err = s.revalidateErisRequestOwner(ctx, actor, owner, p.Action); err != nil {
+	if err = authorizeCreation(); err != nil {
 		return erisData(map[string]string{"error": "access_expired", "outcome": "not_sent"})
 	}
 	request := erisMediaRequest{UserID: owner.ID, SeerrID: member, Candidate: candidate, Seasons: p.Seasons}

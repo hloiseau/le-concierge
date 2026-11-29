@@ -49,6 +49,12 @@ func ParsePlan(raw string) (Plan, error) {
 	return p, nil
 }
 
+func validMediaTitle(query string, year int) bool {
+	n := utf8.RuneCountInString(query)
+	return strings.TrimSpace(query) == query && !strings.ContainsFunc(query, unicode.IsControl) &&
+		n >= 2 && n <= 200 && (year == 0 || year >= 1801 && year <= 2999)
+}
+
 func (p Plan) Validate() error {
 	invalid := errors.New("invalid media plan")
 	if p.Action == "project" {
@@ -65,12 +71,19 @@ func (p Plan) Validate() error {
 			return invalid
 		}
 		if p.Action == "lookup" {
-			if p.MediaID != 0 || len(p.Seasons) > 0 || strings.TrimSpace(p.Query) != p.Query || strings.ContainsFunc(p.Query, unicode.IsControl) || utf8.RuneCountInString(p.Query) < 2 || utf8.RuneCountInString(p.Query) > 200 || (p.Kind != "" && p.Kind != "movie" && p.Kind != "show") || (p.Year != 0 && (p.Year < 1801 || p.Year > 2999)) {
+			if p.MediaID != 0 || len(p.Seasons) > 0 || !validMediaTitle(p.Query, p.Year) || (p.Kind != "" && p.Kind != "movie" && p.Kind != "show") {
 				return invalid
 			}
 			return nil
 		}
-		if p.MediaID <= 0 || p.MediaID > 2147483647 || p.Query != "" || p.Year != 0 || (p.Kind != "movie" && p.Kind != "show") || len(p.Seasons) > 20 {
+		if p.Action == "request" && p.Query != "" {
+			if p.MediaID != 0 || !discordID(p.TargetDiscordID) || !validMediaTitle(p.Query, p.Year) {
+				return invalid
+			}
+		} else if p.MediaID <= 0 || p.MediaID > 2147483647 || p.Query != "" || p.Year != 0 {
+			return invalid
+		}
+		if (p.Kind != "movie" && p.Kind != "show") || len(p.Seasons) > 20 {
 			return invalid
 		}
 		if p.Action == "collection" && (p.Kind != "movie" || len(p.Seasons) > 0) || p.Kind == "movie" && len(p.Seasons) > 0 || p.Action == "request" && p.Kind == "show" && len(p.Seasons) == 0 {

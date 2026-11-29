@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hloiseau/le-concierge/internal/config"
 	"github.com/hloiseau/le-concierge/internal/eris"
@@ -17,33 +19,55 @@ func TestErisDelegatesMediaToTheActualRecipient(t *testing.T) {
 	for _, tc := range []struct {
 		name, action, wantStatus string
 		admin                    bool
+		gateway                  bool
+		adminIsDelegate          bool
 	}{
 		{name: "administrator creates", action: "request", wantStatus: "created", admin: true},
+		{name: "configured administrator keeps normal creation rights", action: "request", wantStatus: "created", admin: true, adminIsDelegate: true},
 		{name: "administrator reads", action: "status", admin: true},
 		{name: "delegate creates", action: "request", wantStatus: "created"},
+		{name: "gateway delegate creates without Hub account", action: "request", wantStatus: "created", gateway: true},
+		{name: "configured administrator without Hub can use the delegation", action: "request", wantStatus: "created", adminIsDelegate: true},
 		{name: "delegate gets mismatched receipt", action: "request", wantStatus: "outcome_unknown_do_not_retry"},
 		{name: "Seerr denies beneficiary", action: "request", wantStatus: "denied"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := fixture(t)
-			seed(t, s, "11111", true)
 			seed(t, s, "22222", true)
 			if tc.admin {
+				seed(t, s, "11111", true)
 				s.Config.AdminIDs = []string{"11111"}
 				s.Config.ErisMediaRequestDelegation = &config.MediaRequestDelegation{ActorDiscordID: "33333", OwnerDiscordID: "22222"}
+				if tc.adminIsDelegate {
+					s.Config.ErisMediaRequestDelegation.ActorDiscordID = "11111"
+					delete(s.grants, "22222")
+				}
 			} else {
 				s.Config.ErisMediaRequestDelegation = &config.MediaRequestDelegation{ActorDiscordID: "11111", OwnerDiscordID: "22222"}
+				if tc.adminIsDelegate {
+					s.Config.AdminIDs = []string{"11111"}
+				}
 			}
 			s.Config.BotAPISecret = strings.Repeat("s", 32)
-			posts, reads := 0, 0
+			posts, reads, searches := 0, 0, 0
 			s.Upstream.HTTP.Transport = transportFunc(func(r *http.Request) (*http.Response, error) {
 				switch r.URL.Path {
+				case "/api/v10/channels/33333":
+					return response(200, `{"id":"33333","guild_id":"23456"}`), nil
+				case "/api/v10/channels/33333/messages/99999":
+					return response(200, fmt.Sprintf(`{"id":"99999","channel_id":"33333","timestamp":%q,"content":"<@12345> Demande le film Horizon (2010) pour <@22222>","author":{"id":"11111","username":"delegate"},"mentions":[{"id":"12345"},{"id":"22222"}]}`, time.Now().Format(time.RFC3339))), nil
 				case "/api/v1/user":
 					return response(200, `{"pageInfo":{"results":2},"results":[{"id":2,"plexId":11111},{"id":3,"plexId":22222}]}`), nil
 				case "/api/v1/auth/me":
 					return response(200, `{"id":3}`), nil
+				case "/api/v1/search":
+					searches++
+					if r.Header.Get("X-Api-User") != "3" || r.URL.Query().Get("query") != "Horizon" {
+						t.Fatal("title lookup was not scoped to the beneficiary and requested title")
+					}
+					return response(200, `{"results":[{"id":270946,"mediaType":"movie","title":"Horizon","releaseDate":"2010-01-01"}]}`), nil
 				case "/api/v1/movie/270946":
-					return response(200, `{"id":270946,"title":"Les Pingouins de Madagascar"}`), nil
+					return response(200, `{"id":270946,"title":"Horizon"}`), nil
 				case "/api/v1/user/3/requests":
 					reads++
 					return response(200, `{"pageInfo":{"results":1},"results":[{"id":415,"type":"movie","status":2,"requestedBy":{"id":3},"media":{"tmdbId":270946}}]}`), nil
@@ -65,11 +89,18 @@ func TestErisDelegatesMediaToTheActualRecipient(t *testing.T) {
 				}
 			})
 			p := eris.Plan{Action: tc.action, TargetDiscordID: "22222"}
-			if tc.action == "request" {
+			if !tc.admin {
+				p.Query, p.Year, p.Kind = "Horizon", 2010, "movie"
+			} else if tc.action == "request" {
 				p.MediaID, p.Kind = 270946, "movie"
 			}
-			body := strings.Replace(erisSlash, "Arrival", "Demande les Pingouins pour <@22222>", 1)
-			w := callErisTool(s, signedErisTool(t, s, p, body))
+			body := strings.Replace(erisSlash, "Arrival", "Demande le film Horizon (2010) pour <@22222>", 1)
+			in := signedErisTool(t, s, p, body)
+			if tc.gateway {
+				s.Config.DiscordBotToken = "fixture"
+				in = eris.ToolRequest{Plan: p, ChannelID: "33333", MessageID: "99999"}
+			}
+			w := callErisTool(s, in)
 			if w.Code != 200 || tc.action == "request" && (posts != 1 || reads != 0) || tc.action == "status" && (reads != 1 || posts != 0) {
 				t.Fatalf("delegated %s failed: http=%d posts=%d reads=%d body=%s", tc.action, w.Code, posts, reads, w.Body)
 			}
@@ -94,6 +125,14 @@ func TestErisDelegatesMediaToTheActualRecipient(t *testing.T) {
 			wantVerified := tc.action == "status" || tc.wantStatus == "created"
 			if facts.Verified != wantVerified || facts.Status != tc.wantStatus {
 				t.Fatal("receipt or ownership verification disagrees with Seerr", reply.Content)
+			}
+			if !tc.admin {
+				if searches != 1 {
+					t.Fatal("delegated title not resolved in the creation")
+				}
+				if _, err := s.Store.UserByDiscord(context.Background(), "11111"); err == nil {
+					t.Fatal("delegated creation provisioned a Hub account for the actor")
+				}
 			}
 		})
 	}
@@ -141,11 +180,50 @@ func TestErisMediaRequestDelegationKeepsPersonalRequests(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, target := range []string{"self", id} {
-			owner, code := s.erisRequestOwner(ctx, actor, eris.Plan{Action: "request", TargetDiscordID: target})
+			owner, code := s.erisRequestOwner(ctx, actor, target)
 			if code != "" || owner.ID != actor.ID {
 				t.Fatal("a personal request changed owner", code)
 			}
 		}
+	}
+}
+
+func TestErisMediaRequestDelegationWithoutHubStaysNarrow(t *testing.T) {
+	const owner = "22222"
+	request := eris.Plan{Action: "request", TargetDiscordID: owner, Kind: "movie", Query: "Horizon"}
+	for _, tc := range []struct {
+		name, message, want string
+		plan                eris.Plan
+	}{
+		{"personal", "Demande ce film", "hub_access_required", eris.Plan{Action: "request", TargetDiscordID: "self", Kind: "movie", MediaID: 42}},
+		{"other recipient", "Demande Horizon pour <@33333>", "hub_access_required", eris.Plan{Action: "request", TargetDiscordID: "33333", Kind: "movie", Query: "Horizon"}},
+		{"catalogue", "Cherche Horizon pour <@22222>", "hub_access_required", eris.Plan{Action: "lookup", Query: "Horizon"}},
+		{"request list", "Les demandes de <@22222>", "hub_access_required", eris.Plan{Action: "status", TargetDiscordID: owner}},
+		{"other Hub tool", "Les nouveautés pour <@22222>", "hub_access_required", eris.Plan{Action: "recent"}},
+		{"missing mention", "Demande Horizon", "mention_beneficiary_to_delegate_not_sent", request},
+		{"unlinked beneficiary", "Demande Horizon pour <@22222>", "target_member_not_linked_not_sent", request},
+		{"inactive beneficiary", "Demande Horizon pour <@22222>", "beneficiary_access_required_not_sent", request},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := fixture(t)
+			s.Config.ErisMediaRequestDelegation = &config.MediaRequestDelegation{ActorDiscordID: "11111", OwnerDiscordID: owner}
+			s.Config.BotAPISecret = strings.Repeat("s", 32)
+			if tc.name != "unlinked beneficiary" {
+				seed(t, s, owner, true)
+			}
+			if tc.name == "inactive beneficiary" {
+				delete(s.grants, owner)
+			}
+			s.Upstream.HTTP.Transport = transportFunc(func(r *http.Request) (*http.Response, error) {
+				t.Fatal("out-of-scope call reached upstream", r.URL.Path)
+				return nil, nil
+			})
+			body := strings.Replace(erisSlash, "Arrival", tc.message, 1)
+			w := callErisTool(s, signedErisTool(t, s, tc.plan, body))
+			if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), tc.want) {
+				t.Fatal("unexpected result", w.Code, w.Body)
+			}
+		})
 	}
 }
 
@@ -211,12 +289,16 @@ func TestErisDelegationNeverFallsBackToTheCallerOrExposesRevokedData(t *testing.
 				if state == "unknown recipient" {
 					p.TargetDiscordID = "77777"
 				}
-				w := callErisTool(s, signedErisTool(t, s, p, erisSlash))
+				body := strings.Replace(erisSlash, "Arrival", "Demande le film pour <@22222>", 1)
+				w := callErisTool(s, signedErisTool(t, s, p, body))
 				if w.Code != 200 || posts != 0 || strings.Contains(w.Body.String(), "HIDDEN_RESULT") {
 					t.Fatal(state, w.Code, w.Body, posts)
 				}
 				if (state == "not admin" || state == "unknown recipient" || state == "recipient unlinked") && reads != 0 {
 					t.Fatal("read before delegation was authorized", reads)
+				}
+				if state == "pair revoked" && action == "request" && s.Config.ErisMediaRequestDelegation != nil {
+					t.Fatal("test did not reach revocation before submission")
 				}
 			})
 		}
