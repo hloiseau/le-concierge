@@ -54,6 +54,7 @@ type Config struct {
 	MonitoringEnabled                                                                       bool
 	AdminIDs                                                                                []string
 	ErisMediaRequestDelegation                                                              *MediaRequestDelegation
+	ErisAutoImports                                                                         bool
 	DiscordDMsEnabled                                                                       bool
 	DiscordMessageContent                                                                   bool
 	DiscordNotificationChannelID                                                            string
@@ -120,6 +121,11 @@ func Load() (Config, error) {
 	c.ToparrURL = strings.TrimRight(os.Getenv("TOPARR_URL"), "/")
 	c.DiscordNotificationChannelID = os.Getenv("DISCORD_NOTIFICATION_CHANNEL_ID")
 	c.RadarrURL = strings.TrimRight(os.Getenv("RADARR_URL"), "/")
+	autoImports, importErr := strconv.ParseBool(fallback("ERIS_AUTO_IMPORTS", "true"))
+	if importErr != nil {
+		return c, errors.New("ERIS_AUTO_IMPORTS requires a boolean")
+	}
+	c.ErisAutoImports = autoImports
 	c.SonarrURL = strings.TrimRight(os.Getenv("SONARR_URL"), "/")
 	c.DiscordBotName = fallback("DISCORD_BOT_NAME", "Eris")
 	if c.DiscordBotName == "disabled" {

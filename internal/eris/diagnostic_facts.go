@@ -15,9 +15,17 @@ type DiagnosticFacts struct {
 	MissingEpisodes *int     `json:"missingEpisodes,omitempty"`
 	PlexIndex       string   `json:"plexIndex,omitempty"`
 	Partial         bool     `json:"partial"`
+	MatchedByIDOnly bool     `json:"matchedByIdOnly,omitempty"`
+	ImportHandling  string   `json:"importHandling,omitempty"`
 }
 
 func (d DiagnosticFacts) Valid() bool {
+	if d.MatchedByIDOnly && d.Stage != "manual_import" {
+		return false
+	}
+	if d.ImportHandling != "" && ((d.ImportHandling != "admin_review" && d.ImportHandling != "scan_queued") || (d.Stage != "manual_import" && d.Stage != "importing")) {
+		return false
+	}
 	if strings.TrimSpace(d.Title) == "" || utf8.RuneCountInString(d.Title) > 300 || strings.ContainsFunc(d.Title, unicode.IsControl) || (d.PlexIndex != "indexed" && d.PlexIndex != "") {
 		return false
 	}

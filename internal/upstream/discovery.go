@@ -20,6 +20,7 @@ const discoveryPlaybackReads = 20
 
 type discoveryMetadata struct {
 	recentMetadata
+	OriginalTitle   string          `json:"originalTitle"`
 	CanonicalGUID   string          `json:"guid"`
 	ExternalGUIDs   json.RawMessage `json:"Guid"`
 	ViewCount       *int64          `json:"viewCount"`

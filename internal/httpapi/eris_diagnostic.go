@@ -42,7 +42,21 @@ func (s *Server) erisDiagnostic(ctx context.Context, u store.User, grant upstrea
 	if err != nil {
 		return erisFailure("diagnostic_unavailable")
 	}
-	facts := &eris.DiagnosticFacts{Title: title, Stage: result.Stage, MissingEpisodes: result.MissingEpisodes, Partial: result.QueueTruncated || result.HistoryTruncated}
+	facts := &eris.DiagnosticFacts{Title: title, Stage: result.Stage, MissingEpisodes: result.MissingEpisodes, Partial: result.QueueTruncated || result.HistoryTruncated, MatchedByIDOnly: result.MatchedByIDOnly}
+	if result.Stage == "manual_import" || result.Stage == "importing" {
+		sources := s.diagnosticSources()
+		for _, service := range sources.ImportServices() {
+			if service.Name == result.Source {
+				state, err := s.Store.RequestImportState(ctx, service.Scope(sources.SeerrURL), requestID)
+				if err == nil && state == "review" {
+					facts.ImportHandling = "admin_review"
+				}
+				if err == nil && state == "queued" {
+					facts.ImportHandling = "scan_queued"
+				}
+			}
+		}
+	}
 	if result.ProgressPercent != nil {
 		rounded := math.RoundToEven(*result.ProgressPercent)
 		facts.ProgressPercent = &rounded

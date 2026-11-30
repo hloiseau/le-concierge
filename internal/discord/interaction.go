@@ -148,7 +148,7 @@ func CommandOptions(i Interaction) (Options, error) {
 				}
 				options.Season = &number
 			case "page":
-				if (i.Data.Name != "mes-suivis" && i.Data.Name != "livres") || number < 1 || number > 1001 {
+				if (i.Data.Name != "mes-suivis" && i.Data.Name != "livres" && i.Data.Name != "diagnostic") || number < 1 || number > 1001 {
 					return Options{}, invalid
 				}
 				options.Page = number
@@ -163,7 +163,7 @@ func CommandOptions(i Interaction) (Options, error) {
 	if i.Data.Name == "demander-livre" && options.Query == "" {
 		return Options{}, invalid
 	}
-	if i.Data.Name == "diagnostic" && options.RequestID == 0 {
+	if i.Data.Name == "diagnostic" && options.RequestID != 0 && seen["page"] {
 		return Options{}, invalid
 	}
 	return options, nil
@@ -287,7 +287,7 @@ func Message(content string) map[string]any {
 }
 
 func Help(origin string, services []config.Service) string {
-	text := "**Eris**\n@Eris + votre message, puis Répondre — Discuter dans ce salon\n/eris message:… — Discuter en privé ; oublier:true pour repartir de zéro\n/mes-demandes — Vos demandes Seerr et leurs notifications dans le Hub\n/a-voir — Vos contenus avant leur départ estimé de Plex (privé)\n/nouveautes — Les derniers ajouts Plex\n/surprise — Un film ou une série de votre catalogue\n/recap — Les ajouts des sept jours terminés (Europe/Paris)\n/livres — Votre catalogue Grimmory (association OPDS dans Le Hub)\n/demander-livre — Choisir et confirmer une édition dans Shelfmark\n/diagnostic — Diagnostic d’une demande Seerr (administrateur)\n\nAjoutez public:true à /nouveautes, /surprise ou /recap pour partager le résultat dans ce salon. Les réponses sont privées par défaut.\n\n"
+	text := "**Eris**\n@Eris + votre message, puis Répondre — Discuter dans ce salon\n/eris message:… — Discuter en privé ; oublier:true pour repartir de zéro\n/mes-demandes — Vos demandes Seerr et leurs notifications dans le Hub\n/a-voir — Vos contenus avant leur départ estimé de Plex (privé)\n/nouveautes — Les derniers ajouts Plex\n/surprise — Un film ou une série de votre catalogue\n/recap — Les ajouts des sept jours terminés (Europe/Paris)\n/livres — Votre catalogue Grimmory (association OPDS dans Le Hub)\n/demander-livre — Choisir et confirmer une édition dans Shelfmark\n/diagnostic — Imports à vérifier (administrateur) ; demande:… pour une demande précise\n\nAjoutez public:true à /nouveautes, /surprise ou /recap pour partager le résultat dans ce salon. Les réponses sont privées par défaut.\n\n"
 	text += "Ajoutez etat à /mes-demandes pour filtrer toutes vos demandes Seerr (par exemple Disponible ou En cours).\n\n"
 	// Encode Markdown delimiters without changing the configured public destination.
 	link := func(label, target string) string {

@@ -279,6 +279,11 @@ func (s *Server) runErisTool(ctx context.Context, u store.User, g upstream.Grant
 		if err != nil {
 			return erisFailure("plex_catalogue_unavailable")
 		}
+		if len(items) == 0 && p.Action == "search" && p.Query != "" && p.Genre == "" && p.MaxMinutes == 0 && !p.Unwatched && s.Config.SeerrURL != "" && s.Config.SeerrAPIKey != "" {
+			if alias, err := s.Upstream.PlayableAlias(ctx, s.diagnosticSources(), g, u.PlexID, p.Query, p.Kind); err == nil {
+				items = append(items, alias)
+			}
+		}
 		projected := []map[string]any{}
 		for _, m := range items {
 			item := map[string]any{"title": m.Title, "year": m.Year, "kind": m.Type, "minutes": m.Minutes, "genres": m.Genres, "summary": m.Summary, "playable": true}
@@ -287,7 +292,11 @@ func (s *Server) runErisTool(ctx context.Context, u store.User, g upstream.Grant
 			}
 			projected = append(projected, item)
 		}
-		return erisData(map[string]any{"catalogue": "plex", "items": projected, "unwatched": p.Unwatched})
+		result := map[string]any{"catalogue": "plex", "items": projected, "unwatched": p.Unwatched}
+		if p.Action == "search" && len(projected) == 0 {
+			result["availability"] = "no_playable_match_verified"
+		}
+		return erisData(result)
 	case "recent":
 		page, err := s.Upstream.RecentPage(ctx, s.Config.PlexURL, s.Config.PlexServerID, g, 0, 3)
 		if err != nil {

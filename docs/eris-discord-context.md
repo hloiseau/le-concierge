@@ -54,3 +54,9 @@ Pour une recette sur Discord, utiliser une préproduction du bot et de l’API i
 2. Un second membre répond au partage avec une mention d’Eris et demande ce détail. Vérifier le contenu de la réponse, l’attribution et, pour une page, la source consultée.
 3. Poser une relance immédiate à Eris sans la mentionner. Continuer ensuite entre membres en se répondant directement. Vérifier qu’Eris répond à la relance et garde le silence pendant l’échange entre membres.
 4. Après expiration de la fenêtre, vérifier qu’une phrase ordinaire sans mention ne reprend pas la conversation avec Eris.
+
+## Mention après le signalement d’un autre membre
+
+Une mention envoyée dans un nouveau message peut reprendre une réponse publiée juste avant par le même membre. Avec l’accès à l’historique, Eris consulte les six messages précédents du même salon ou fil. Elle conserve les extraits récents et, pour une réponse de ce membre dans les deux minutes précédentes, peut remonter deux liens de réponse explicites vers un diagnostic plus ancien. Chaque extrait conserve son auteur. Dans un fil privé, le membre doit aussi avoir accès au fil.
+
+La recette de régression simule un premier membre qui parle d’un fichier, un diagnostic d’Eris, puis un autre membre qui répond à ce diagnostic plus de quarante minutes après. Une mention séparée quarante-deux secondes plus tard doit retrouver le fichier et le demandeur, Eris et la personne intervenue. Les variantes couvrent une référence vers un autre salon, l’absence de droit d’historique et un fil privé inaccessible.

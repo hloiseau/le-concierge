@@ -921,6 +921,8 @@ func (s *Server) interaction(w http.ResponseWriter, r *http.Request) {
 			text = "Connectez-vous au Hub avec Plex, puis liez Discord dans Mon compte : " + s.Config.PublicOrigin + "/compte"
 		} else if s.rate("discord-personal:"+u.ID, 30) {
 			text = "Patientez avant de relancer une commande personnelle."
+		} else if command == "diagnostic" && options.RequestID == 0 {
+			text = s.importInbox(r.Context(), u, options.Page)
 		} else if command == "diagnostic" {
 			text = s.diagnosticMessage(r.Context(), u, int64(options.RequestID))
 		} else if command == "a-voir" {
