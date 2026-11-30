@@ -228,7 +228,9 @@ func (c *Client) InspectImport(ctx context.Context, sources DiagnosticSources, s
 	if fresh.ID != matched.ID || fresh.Status != 2 || fresh.Media.ID <= 0 || fresh.RequestedBy.ID != matched.UserID || fresh.Type != matched.Type || fresh.Is4K != matched.Is4K || fresh.Media.TMDBID != matched.TMDBID ||
 		(s.Name == "sonarr" && (fresh.Media.TVDBID != matched.TVDBID || !slices.ContainsFunc(fresh.Seasons, func(season struct {
 			Number int `json:"seasonNumber"`
-		}) bool { return season.Number == q.Episode.SeasonNumber }))) {
+		}) bool {
+			return season.Number == q.Episode.SeasonNumber
+		}))) {
 		return d, nil
 	}
 	if err := c.diagnosticSourceMatches(ctx, sources, fresh, s.Name, s.URL); err != nil {
