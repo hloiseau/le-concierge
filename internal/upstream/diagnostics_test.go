@@ -195,7 +195,7 @@ func TestDiagnosticManualImportIsReadOnlyCorrelatedAndRedacted(t *testing.T) {
 	f.queue = []map[string]any{{"movieId": 9, "trackedDownloadState": "importBlocked", "downloadId": "private-download-id", "indexer": "private-tracker", "outputPath": "/private/nas", "statusMessages": []any{map[string]any{"title": "private-release-title", "messages": []string{"Found matching movie via grab history, but release was matched to movie by ID. Manual Import required. /private/nas https://tracker.test/?apikey=secret"}}}}}
 	f.history = []map[string]any{{"movieId": 9, "eventType": "grabbed", "date": "2026-10-15T12:00:00Z", "downloadId": "private-download-id", "sourceTitle": "private-release-title", "data": map[string]any{"indexer": "private-tracker"}}}
 	result, err := c.DiagnoseRequest(context.Background(), sources, Grant{}, 7)
-	if err != nil || result.Stage != "manual_import" || result.GuideURL != manualImportGuide || f.reads != 6 || len(result.Evidence) != 3 {
+	if err != nil || result.Stage != "manual_import" || !result.MatchedByIDOnly || result.GuideURL != manualImportGuide || f.reads != 6 || len(result.Evidence) != 3 {
 		t.Fatalf("diagnostic %+v %v reads=%d", result, err, f.reads)
 	}
 	encoded, _ := json.Marshal(result)

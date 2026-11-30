@@ -53,7 +53,7 @@ func (c *Client) ResolveMediaReference(ctx context.Context, base, key string, us
 			continue
 		}
 		eligible = append(eligible, m)
-		if movieTitle(m.Title) == movieTitle(query) {
+		if movieTitle(m.Title) == movieTitle(query) || (m.OriginalTitle != "" && movieTitle(m.OriginalTitle) == movieTitle(query)) {
 			exact = append(exact, m)
 		}
 	}

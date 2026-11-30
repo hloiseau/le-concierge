@@ -7,10 +7,13 @@ import (
 	"time"
 )
 
-// SeerrRequestedMedia is read only by the server's configured notification
-// channel worker, never exposed through a member's personal request endpoint.
+// The server workers use the complete catalog. Personal endpoints use the
+// member-specific list and verify its owner separately.
 type SeerrRequestedMedia struct {
 	ID, UserID, TMDBID int64
+	TVDBID             int64
+	Status             int
+	Is4K               bool
 	Type               string
 	PlexKeys           []string
 	Seasons            []int
@@ -55,6 +58,7 @@ func (c *Client) SeerrRequestedMedia(ctx context.Context, base, key string) ([]S
 				} `json:"requestedBy"`
 				Media struct {
 					TMDBID      int64  `json:"tmdbId"`
+					TVDBID      int64  `json:"tvdbId"`
 					RatingKey   string `json:"ratingKey"`
 					RatingKey4K string `json:"ratingKey4k"`
 				} `json:"media"`
@@ -78,7 +82,7 @@ func (c *Client) SeerrRequestedMedia(ctx context.Context, base, key string) ([]S
 			if row.Status != 1 && row.Status != 2 && row.Status != 5 {
 				continue
 			}
-			item := SeerrRequestedMedia{ID: row.ID, UserID: row.RequestedBy.ID, Type: row.Type, TMDBID: row.Media.TMDBID}
+			item := SeerrRequestedMedia{ID: row.ID, UserID: row.RequestedBy.ID, Type: row.Type, TMDBID: row.Media.TMDBID, TVDBID: row.Media.TVDBID, Status: row.Status, Is4K: row.Is4K}
 			selectedKey := row.Media.RatingKey
 			if row.Is4K {
 				selectedKey = row.Media.RatingKey4K
@@ -171,11 +175,15 @@ func (c *Client) SeerrMediaTitle(ctx context.Context, base, key, kind string, id
 		return "", ErrDenied
 	}
 	var detail struct {
+		ID    int64
 		Title string `json:"title"`
 		Name  string `json:"name"`
 	}
 	if err := c.JSON(ctx, "GET", fmt.Sprintf("%s/api/v1/%s/%d", base, kind, id), map[string]string{"X-Api-Key": key}, "", &detail); err != nil {
 		return "", err
+	}
+	if detail.ID != 0 && detail.ID != id {
+		return "", ErrIncomplete
 	}
 	if detail.Title != "" {
 		return detail.Title, nil

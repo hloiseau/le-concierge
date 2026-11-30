@@ -33,6 +33,7 @@ type Diagnostic struct {
 	GuideURL         string               `json:"guideUrl,omitempty"`
 	ProgressPercent  *float64             `json:"progressPercent,omitempty"`
 	MissingEpisodes  *int                 `json:"missingEpisodes,omitempty"`
+	MatchedByIDOnly  bool                 `json:"-"`
 }
 type diagnosticRequest struct {
 	ID          int64     `json:"id"`
@@ -45,6 +46,7 @@ type diagnosticRequest struct {
 		ID int64 `json:"id"`
 	} `json:"requestedBy"`
 	Media struct {
+		ID          int64  `json:"id"`
 		TMDBID      int64  `json:"tmdbId"`
 		TVDBID      int64  `json:"tvdbId"`
 		Type        string `json:"mediaType"`
@@ -96,6 +98,7 @@ type diagnosticHistoryItem struct {
 var diagnosticVersion = regexp.MustCompile(`^[0-9]+(?:\.[0-9]+){1,4}(?:[-+][A-Za-z0-9.-]+)?$`)
 
 const manualImportGuide = "https://wiki.servarr.com/radarr/faq"
+const matchedByIDMessage = "Found matching movie via grab history, but release was matched to movie by ID. Manual Import required."
 
 // DiagnoseRequest reads only the requested media, with no title-based correlation or raw log output.
 func (c *Client) DiagnoseRequest(ctx context.Context, sources DiagnosticSources, grant Grant, requestID int64) (Diagnostic, error) {
@@ -355,7 +358,8 @@ func (c *Client) diagnoseRequest(ctx context.Context, sources DiagnosticSources,
 	if hasFile {
 		add("plex_indexing", "Un fichier est répertorié pour ce média ou une saison demandée. Vérifiez l’indexation Plex ; cela ne prouve pas que toute la demande est disponible.", "", 15)
 	}
-	if priority >= 90 {
+	if out.Stage == "manual_import" && out.Summary == matchedByIDMessage {
+		out.MatchedByIDOnly = true
 		out.GuideURL = manualImportGuide
 	}
 	ratingKey := request.Media.RatingKey
@@ -389,7 +393,7 @@ func diagnosticError(raw string) (string, string, int) {
 	case strings.Contains(message, "no seeders"), strings.Contains(message, "no peers"), strings.Contains(message, "not enough seeders"):
 		return "sources", "Le client signale un manque de sources pour recevoir les données de ce téléchargement. Il peut rester en attente même si le fichier a été trouvé.", 55
 	case strings.Contains(message, "matched to movie by id") && strings.Contains(message, "manual import"):
-		return "manual_import", "Found matching movie via grab history, but release was matched to movie by ID. Manual Import required.", 90
+		return "manual_import", matchedByIDMessage, 90
 	case strings.Contains(message, "manual import required"):
 		return "manual_import", "Manual Import required. Vérifiez le média avant toute intervention manuelle.", 85
 	case strings.Contains(message, "not enough free space"), strings.Contains(message, "insufficient disk space"), strings.Contains(message, "no space left"):
@@ -466,7 +470,7 @@ func (c *Client) diagnosticSourceMatches(ctx context.Context, sources Diagnostic
 			continue
 		}
 		matched++
-		if server.Port < 1 || server.Port > 65535 || strings.ContainsAny(server.Hostname, "/@?#\\") {
+		if server.Is4K != request.Is4K || server.Port < 1 || server.Port > 65535 || strings.ContainsAny(server.Hostname, "/@?#\\") {
 			return ErrIncomplete
 		}
 		scheme := "http"

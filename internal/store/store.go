@@ -124,7 +124,7 @@ INSERT INTO schema_migrations(version) VALUES(2);`); e != nil {
 		}
 	}
 	// This table is additive so the previous API can still open the database.
-	if _, e = tx.Exec(seerrAttemptSchema); e != nil {
+	if _, e = tx.Exec(seerrAttemptSchema + importCasesSchema); e != nil {
 		tx.Rollback()
 		return fail(e)
 	}

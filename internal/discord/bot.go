@@ -311,8 +311,9 @@ func (b *Bot) Register(ctx context.Context) error {
 			{"name": "type", "description": "Films ou séries (les deux par défaut)", "type": 3, "choices": []map[string]any{{"name": "Film", "value": "movie"}, {"name": "Série", "value": "show"}}},
 		}},
 		{"name": "recap", "description": "Voir les ajouts des sept jours terminés, en heure de Paris", "type": 1},
-		{"name": "diagnostic", "description": "Diagnostiquer une demande Seerr (administrateur)", "type": 1, "default_member_permissions": "8", "options": []map[string]any{
-			{"name": "demande", "description": "Identifiant de la demande Seerr", "type": 4, "required": true, "min_value": 1, "max_value": 2147483647},
+		{"name": "diagnostic", "description": "Consulter les imports à vérifier ou diagnostiquer une demande (administrateur)", "type": 1, "default_member_permissions": "8", "options": []map[string]any{
+			{"name": "demande", "description": "Identifiant de la demande Seerr", "type": 4, "min_value": 1, "max_value": 2147483647},
+			{"name": "page", "description": "Page de la file privée des imports à vérifier", "type": 4, "min_value": 1, "max_value": 1001},
 		}},
 		{"name": "livres", "description": "Chercher dans votre catalogue Grimmory", "type": 1, "options": []map[string]any{
 			{"name": "recherche", "description": "Titre, auteur, série ou ISBN", "type": 3, "required": false, "min_length": 1, "max_length": 200},

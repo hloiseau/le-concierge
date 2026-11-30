@@ -24,6 +24,8 @@ type Request struct {
 	PosterURL     string `json:"posterUrl,omitempty"`
 	RequesterName string `json:"requesterName,omitempty"`
 	Is4k          *bool  `json:"is4k,omitempty"`
+	originalTitle string
+	titleKnown    bool
 }
 type RequestPage struct {
 	Items  []Request `json:"items"`
@@ -100,6 +102,10 @@ func (r seerrRequest) normalizedStatus() string {
 }
 
 func (c *Client) Requests(ctx context.Context, base, key string, user int64, offset int) (RequestPage, error) {
+	return c.requestPage(ctx, base, key, user, offset, "")
+}
+
+func (c *Client) requestPage(ctx context.Context, base, key string, user int64, offset int, language string) (RequestPage, error) {
 	out := RequestPage{Items: []Request{}, Offset: offset, Limit: 10}
 	if user <= 0 {
 		return out, ErrDenied
@@ -125,7 +131,7 @@ func (c *Client) Requests(ctx context.Context, base, key string, user int64, off
 		if kind != "movie" && kind != "tv" {
 			continue
 		}
-		out.Items = append(out.Items, c.enrichRequest(ctx, base, key, r))
+		out.Items = append(out.Items, c.enrichRequest(ctx, base, key, r, language))
 	}
 	return out, nil
 }
@@ -181,7 +187,7 @@ func (c *Client) RequestsByStatus(ctx context.Context, base, key string, user in
 		skip += len(data.Results)
 		if skip == total {
 			for _, r := range selected {
-				out.Items = append(out.Items, c.enrichRequest(ctx, base, key, r))
+				out.Items = append(out.Items, c.enrichRequest(ctx, base, key, r, ""))
 			}
 			return out, nil
 		}
@@ -192,21 +198,35 @@ func (c *Client) RequestsByStatus(ctx context.Context, base, key string, user in
 	return RequestPage{}, ErrIncomplete
 }
 
-func (c *Client) enrichRequest(ctx context.Context, base, key string, r seerrRequest) Request {
+func (c *Client) enrichRequest(ctx context.Context, base, key string, r seerrRequest, language string) Request {
 	title := "Film #" + strconv.FormatInt(r.Media.TmdbID, 10)
 	if r.Type == "tv" {
 		title = "Série #" + strconv.FormatInt(r.Media.TmdbID, 10)
 	}
 	var detail struct {
-		Title      string `json:"title"`
-		Name       string `json:"name"`
-		PosterPath string `json:"posterPath"`
+		ID            int64
+		Title, Name   string
+		OriginalTitle string `json:"originalTitle"`
+		OriginalName  string `json:"originalName"`
+		PosterPath    string `json:"posterPath"`
 	}
-	if e := c.JSON(ctx, "GET", fmt.Sprintf("%s/api/v1/%s/%d", base, r.Type, r.Media.TmdbID), map[string]string{"X-Api-Key": key}, "", &detail); e == nil {
-		if detail.Title != "" {
-			title = detail.Title
-		} else if detail.Name != "" {
-			title = detail.Name
+	endpoint := fmt.Sprintf("%s/api/v1/%s/%d", base, r.Type, r.Media.TmdbID)
+	if language != "" {
+		endpoint += "?language=" + language
+	}
+	var original string
+	known := false
+	if err := c.JSON(ctx, "GET", endpoint, map[string]string{"X-Api-Key": key}, "", &detail); err == nil && (detail.ID == 0 || detail.ID == r.Media.TmdbID) {
+		label := detail.Title
+		original = detail.OriginalTitle
+		if r.Type == "tv" {
+			if detail.Name != "" {
+				label = detail.Name
+			}
+			original = detail.OriginalName
+		}
+		if strings.TrimSpace(label) != "" {
+			title, known = label, true
 		}
 	}
 	seasons := []int{}
@@ -224,7 +244,7 @@ func (c *Client) enrichRequest(ctx context.Context, base, key string, r seerrReq
 	if requester == "" {
 		requester = strings.TrimSpace(r.RequestedBy.PlexUsername)
 	}
-	return Request{ID: r.ID, Title: title, Type: r.Type, Status: r.normalizedStatus(), CreatedAt: createdAt, MediaID: r.Media.TmdbID, Seasons: seasons, PosterURL: seerrPosterURL(detail.PosterPath), RequesterName: requester, Is4k: r.Is4k}
+	return Request{ID: r.ID, Title: title, originalTitle: original, titleKnown: known, Type: r.Type, Status: r.normalizedStatus(), CreatedAt: createdAt, MediaID: r.Media.TmdbID, Seasons: seasons, PosterURL: seerrPosterURL(detail.PosterPath), RequesterName: requester, Is4k: r.Is4k}
 }
 
 var seerrPosterPath = regexp.MustCompile(`^/[A-Za-z0-9_-]+\.(jpg|jpeg|png|webp)$`)

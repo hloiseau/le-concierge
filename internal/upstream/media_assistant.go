@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 type MediaFilter struct {
@@ -78,7 +80,7 @@ func (c *Client) AssistantMedia(ctx context.Context, base, serverID string, g Gr
 			continue
 		}
 		seen[string(m.Key)] = true
-		if f.Query != "" && !strings.Contains(strings.ToLower(m.Title), strings.ToLower(f.Query)) {
+		if f.Query != "" && !matchesMediaTitle(f.Query, m.Title, m.OriginalTitle) {
 			continue
 		}
 		if f.MaxMinutes > 0 && (m.Duration <= 0 || m.Duration >= int64(f.MaxMinutes)*60000) {
@@ -138,10 +140,11 @@ func genreName(s string) string {
 }
 
 type RequestCandidate struct {
-	ID    int64  `json:"id"`
-	Kind  string `json:"mediaType"`
-	Title string `json:"title"`
-	Year  string `json:"year"`
+	ID            int64  `json:"id"`
+	Kind          string `json:"mediaType"`
+	Title         string `json:"title"`
+	OriginalTitle string `json:"originalTitle,omitempty"`
+	Year          string `json:"year"`
 }
 
 func (c *Client) seerrMember(ctx context.Context, base, key string, user int64) (map[string]string, error) {
@@ -182,12 +185,14 @@ func (c *Client) searchRequestCandidates(ctx context.Context, base, key string, 
 	}
 	var data struct {
 		Results []struct {
-			ID      int64  `json:"id"`
-			Type    string `json:"mediaType"`
-			Title   string `json:"title"`
-			Name    string `json:"name"`
-			Release string `json:"releaseDate"`
-			Air     string `json:"firstAirDate"`
+			ID            int64  `json:"id"`
+			Type          string `json:"mediaType"`
+			Title         string `json:"title"`
+			Name          string `json:"name"`
+			OriginalTitle string `json:"originalTitle"`
+			OriginalName  string `json:"originalName"`
+			Release       string `json:"releaseDate"`
+			Air           string `json:"firstAirDate"`
 		} `json:"results"`
 	}
 	// Seerr's query validator rejects form-encoded spaces (+); use percent encoding.
@@ -203,9 +208,9 @@ func (c *Client) searchRequestCandidates(ctx context.Context, base, key string, 
 		if m.ID <= 0 || (m.Type != "movie" && m.Type != "tv") || (kind == "movie" && m.Type != "movie") || (kind == "show" && m.Type != "tv") {
 			continue
 		}
-		title, date := m.Title, m.Release
+		title, original, date := m.Title, m.OriginalTitle, m.Release
 		if m.Type == "tv" {
-			title, date = m.Name, m.Air
+			title, original, date = m.Name, m.OriginalName, m.Air
 		}
 		if strings.TrimSpace(title) == "" {
 			return nil, ErrIncomplete
@@ -216,7 +221,7 @@ func (c *Client) searchRequestCandidates(ctx context.Context, base, key string, 
 				year = date[:4]
 			}
 		}
-		result = append(result, RequestCandidate{ID: m.ID, Kind: m.Type, Title: title, Year: year})
+		result = append(result, RequestCandidate{ID: m.ID, Kind: m.Type, Title: title, OriginalTitle: original, Year: year})
 		if len(result) == limit {
 			break
 		}
@@ -287,28 +292,109 @@ func (c *Client) FindPersonalRequests(ctx context.Context, base, key string, use
 		page, e := c.Requests(ctx, base, key, user, 0)
 		return page.Items, e
 	}
-	result := []Request{}
+	needle := titleForSearch(query)
+	if needle == "" {
+		return nil, ErrDenied
+	}
+	var personal []Request
+	matches := []Request{}
 	total := -1
+	seen := map[int64]bool{}
 	for offset := 0; offset < 1000; offset += 10 {
-		page, e := c.Requests(ctx, base, key, user, offset)
+		page, e := c.requestPage(ctx, base, key, user, offset, "fr-FR")
 		if e != nil {
 			return nil, e
 		}
-		if page.Total > 1000 || (total >= 0 && page.Total != total) {
+		if page.Total > 1000 || offset+len(page.Items) > page.Total || (total >= 0 && page.Total != total) {
 			return nil, ErrIncomplete
 		}
 		total = page.Total
 		for _, m := range page.Items {
-			if strings.Contains(strings.ToLower(m.Title), strings.ToLower(query)) {
-				result = append(result, m)
+			if m.ID <= 0 || m.MediaID <= 0 || seen[m.ID] {
+				return nil, ErrIncomplete
+			}
+			if !m.titleKnown {
+				title, err := c.SeerrMediaTitle(ctx, base, key, m.Type, m.MediaID)
+				if err != nil {
+					return nil, err
+				}
+				m.Title = title
+			}
+			seen[m.ID] = true
+			if strings.Contains(titleForSearch(m.Title), needle) || strings.Contains(titleForSearch(m.originalTitle), needle) {
+				matches = append(matches, m)
 			}
 		}
-		if offset+len(page.Items) >= total {
-			return result, nil
+		personal = append(personal, page.Items...)
+		if len(personal) == total {
+			break
 		}
 		if len(page.Items) != 10 {
 			return nil, ErrIncomplete
 		}
 	}
-	return nil, fmt.Errorf("%w: request limit", ErrIncomplete)
+	if len(matches) != 0 {
+		return matches, nil
+	}
+	// The instance's default translation can differ from both French and the
+	// original title. Preserve that lookup using only this member's media IDs.
+	for _, m := range personal {
+		title, err := c.SeerrMediaTitle(ctx, base, key, m.Type, m.MediaID)
+		if err != nil {
+			return nil, err
+		}
+		if strings.Contains(titleForSearch(title), needle) {
+			m.Title = title
+			matches = append(matches, m)
+		}
+	}
+	return matches, nil
+}
+
+func titleForSearch(s string) string {
+	folded := strings.Map(func(r rune) rune {
+		switch {
+		case unicode.Is(unicode.Mn, r):
+			return -1
+		case r == '’':
+			return '\''
+		default:
+			return unicode.ToLower(r)
+		}
+	}, norm.NFD.String(s))
+	return strings.Join(strings.Fields(folded), " ")
+}
+
+func matchesMediaTitle(query, title, original string) bool {
+	needle := titleForSearch(query)
+	return needle != "" && (strings.Contains(titleForSearch(title), needle) || strings.Contains(titleForSearch(original), needle))
+}
+
+// If Plex's native title search missed, resolve the localized catalogue title
+// and use the member's Plex token to verify playback of the same TMDB ID.
+func (c *Client) PlayableAlias(ctx context.Context, sources DiagnosticSources, g Grant, plexID, query, kind string) (MediaSuggestion, error) {
+	id, err := c.SeerrUser(ctx, sources.SeerrURL, sources.SeerrKey, plexID)
+	if err != nil {
+		return MediaSuggestion{}, err
+	}
+	m, _, err := c.ResolveMediaReference(ctx, sources.SeerrURL, sources.SeerrKey, id, query, kind, 0)
+	if err != nil {
+		return MediaSuggestion{}, err
+	}
+	if !matchesMediaTitle(query, m.Title, m.OriginalTitle) {
+		return MediaSuggestion{}, ErrNotFound
+	}
+	verified, err := c.CheckSubscription(ctx, sources.SeerrURL, sources.SeerrKey, id, sources.PlexURL, sources.PlexServerID, g, m.Kind, m.ID, nil)
+	if err != nil {
+		return MediaSuggestion{}, err
+	}
+	if !verified.Available {
+		return MediaSuggestion{}, ErrNotFound
+	}
+	year, _ := strconv.Atoi(m.Year)
+	plexKind := m.Kind
+	if plexKind == "tv" {
+		plexKind = "show"
+	}
+	return MediaSuggestion{Media: Media{Title: m.Title, Type: plexKind, Year: year, URL: verified.URL}}, nil
 }
