@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"golang.org/x/text/unicode/norm"
@@ -26,8 +27,8 @@ type MediaFilter struct {
 // An administrator can reassign or remove a request after we saved its receipt.
 // A persisted ID alone no longer proves who owns the request now.
 func (c *Client) VerifyMediaRequestOwner(ctx context.Context, base, key string, id, user int64, media RequestCandidate, seasons []int) error {
-	var request seerrRequest
-	if err := c.JSON(ctx, "GET", fmt.Sprintf("%s/api/v1/request/%d", base, id), map[string]string{"X-Api-Key": key}, "", &request); err != nil {
+	request, err := c.mediaRequestReceipt(ctx, base, key, id)
+	if err != nil {
 		return err
 	}
 	actual := []int{}
@@ -41,6 +42,33 @@ func (c *Client) VerifyMediaRequestOwner(ctx context.Context, base, key string, 
 		return ErrDenied
 	}
 	return nil
+}
+
+func (c *Client) mediaRequestReceipt(ctx context.Context, base, key string, id int64) (seerrRequest, error) {
+	var request seerrRequest
+	if id <= 0 || base == "" || key == "" {
+		return request, ErrDenied
+	}
+	err := c.JSON(ctx, "GET", fmt.Sprintf("%s/api/v1/request/%d", base, id), map[string]string{"X-Api-Key": key}, "", &request)
+	return request, err
+}
+
+// CompareFilmReceipt returns a mismatch only for an identified standard film
+// request created in [from, until). Missing evidence remains an error.
+func (c *Client) CompareFilmReceipt(ctx context.Context, base, key string, id, beneficiary, tmdbID int64, from, until time.Time) (bool, error) {
+	if beneficiary <= 0 || tmdbID <= 0 || from.IsZero() || !until.After(from) {
+		return false, ErrDenied
+	}
+	r, err := c.mediaRequestReceipt(ctx, base, key, id)
+	if err != nil {
+		return false, err
+	}
+	at, err := time.Parse(time.RFC3339Nano, r.CreatedAt)
+	if err != nil || at.Before(from) || !at.Before(until) || r.ID != id || r.Type != "movie" ||
+		r.Media.TmdbID != tmdbID || r.Is4k == nil || *r.Is4k || len(r.Seasons) != 0 || r.RequestedBy.ID <= 0 {
+		return false, ErrIncomplete
+	}
+	return r.RequestedBy.ID == beneficiary, nil
 }
 
 type MediaSuggestion struct {

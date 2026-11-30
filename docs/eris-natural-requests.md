@@ -12,6 +12,15 @@ Pour autoriser un membre à créer des demandes pour un seul autre compte, rense
 
 Sur TrueNAS, le [lanceur de déploiement](../tools/deploy_eris_nas.py) accepte aussi `--media-request-delegation ID_AUTEUR:ID_BENEFICIAIRE`. Le précontrôle vérifie en lecture seule l’association Plex du bénéficiaire et refuse de remplacer une autre paire. Avec `--apply`, les champs `media_request_delegation_configured` et `media_request_beneficiary_seerr_verified` confirment le réglage actif et son identité Seerr. La commande `docker exec le-concierge-api /app/manage check-media-delegation` rejoue cette vérification en lecture seule. Le reçu d’une création réelle établit ensuite le résultat de cette demande.
 
+Pour relire le reçu d’un film annoncé sur Discord, l’exploitant relève l’identifiant TMDB du film et les heures de la demande et de sa réponse. Il exécute ensuite le contrôle dans le conteneur API. Cet exemple utilise des valeurs fictives.
+
+```sh
+docker exec le-concierge-api /app/manage check-delegated-film \
+  --tmdb-id 12 --from 2025-02-12T13:00:00Z --until 2025-02-12T13:00:10Z
+```
+
+La fenêtre inclut le début et exclut la fin. Si les horodatages sont à la seconde, passer comme fin la seconde qui suit la réponse. Le contrôle ouvre la base du Hub en lecture seule, retrouve le reçu enregistré pour le bénéficiaire configuré et lit cette demande dans Seerr. Il vérifie le film, l’édition standard et la date de création avant de comparer le propriétaire actuel. La sortie contient uniquement `requestId` et `matchesBeneficiary`. Un propriétaire identifié différent donne `false`. Un reçu absent, supprimé, hors période ou incomplet produit une erreur et aucune conclusion sur le propriétaire. La commande ne crée aucune demande.
+
 Discord authentifie l’auteur. La paire configurée l’autorise à effectuer cet ajout même s’il n’a aucun compte Hub. L’appel `request_media` peut recevoir directement le titre, le type et l’année. Il résout le média pendant la création et demande une précision si le titre est incertain. Le catalogue autonome, les demandes personnelles et les autres services du Hub conservent leurs contrôles habituels.
 
 Le bénéficiaire doit avoir une association Discord/Plex, un accès Hub actif et un compte Seerr correspondant. La création utilise ses permissions et son quota Seerr. Après une création, l’API vérifie que `requestedBy.id` est bien son identifiant Seerr. Le résultat indique alors `requestOwnerVerified: true`, le bénéficiaire dans `requestOwner` et le mandataire dans `actedBy`. Cette commande rejoue la recette avec des comptes et un transport Seerr de test.

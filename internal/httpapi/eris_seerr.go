@@ -2,14 +2,13 @@ package httpapi
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
-	"fmt"
 	"log/slog"
 	"slices"
 	"time"
 
 	"github.com/hloiseau/le-concierge/internal/eris"
+	"github.com/hloiseau/le-concierge/internal/store"
 	"github.com/hloiseau/le-concierge/internal/upstream"
 )
 
@@ -24,7 +23,7 @@ func (s *Server) submitErisRequest(ctx context.Context, p erisMediaRequest) eris
 	base, secret := s.Config.SeerrURL, s.Config.SeerrAPIKey
 	seasons := slices.Clone(p.Seasons)
 	slices.Sort(seasons)
-	key := fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "%q:%q:%d:%s:%d:%v:standard", base, p.UserID, p.SeerrID, p.Candidate.Kind, p.Candidate.ID, seasons)))
+	key := store.SeerrAttemptKey(base, p.UserID, p.SeerrID, p.Candidate.Kind, p.Candidate.ID, seasons)
 	reserved, previousID, err := s.Store.ReserveSeerrAttempt(ctx, key)
 	if err != nil {
 		return erisFailure("request_history_unavailable_not_sent")
