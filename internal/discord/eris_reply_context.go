@@ -99,7 +99,7 @@ func (b *Bot) replyContext(ctx context.Context, s *discordgo.Session, current *d
 		return explicit && b.Config.DiscordMessageContent && s != nil && mayReadReplyHistory(ctx, s, current)
 	}
 	if !localReply(current) {
-		if current.Type == discordgo.MessageTypeDefault && current.MessageReference == nil && canRead() {
+		if current.Type == discordgo.MessageTypeDefault && current.MessageReference == nil && !current.Timestamp.IsZero() && canRead() {
 			return nil, b.precedingContext(ctx, s, current, current)
 		}
 		return nil, nil
