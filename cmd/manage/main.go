@@ -19,9 +19,12 @@ func main() {
 }
 func run() error {
 	if len(os.Args) < 2 {
-		return fmt.Errorf("usage: manage link-seerr|unlink|backup|check-sources|check-media-delegation [flags]")
+		return fmt.Errorf("usage: manage link-seerr|unlink|backup|check-sources|check-media-delegation|check-delegated-film [flags]")
 	}
 	command := os.Args[1]
+	if command == "check-delegated-film" {
+		return runDelegatedFilmCheck(os.Args[2:], os.Stdout)
+	}
 	f := flag.NewFlagSet(command, flag.ContinueOnError)
 	dbpath := f.String("database", os.Getenv("DATABASE_PATH"), "SQLite database path")
 	id := f.String("discord", "", "verified Discord user ID")
@@ -42,7 +45,7 @@ func run() error {
 			if *dbpath != "" {
 				c.DatabasePath = *dbpath
 			}
-			return checkMediaDelegation(ctx, c, upstream.New(), os.Stdout)
+			return checkMediaDelegation(ctx, c, upstream.New(), nil, os.Stdout)
 		}
 		return checkSources(ctx, c, upstream.New(), *plexUser, os.Stdout)
 	}

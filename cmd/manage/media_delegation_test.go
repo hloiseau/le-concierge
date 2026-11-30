@@ -52,7 +52,7 @@ func TestMediaDelegationCheckIsReadOnlyAndVerifiesTheEffectiveSeerrOwner(t *test
 			c := config.Config{DatabasePath: dbpath, SeerrURL: api.URL, SeerrAPIKey: "test",
 				ErisMediaRequestDelegation: &config.MediaRequestDelegation{ActorDiscordID: "11111", OwnerDiscordID: "22222"}}
 			var out bytes.Buffer
-			err := checkMediaDelegation(ctx, c, upstream.New(), &out)
+			err := checkMediaDelegation(ctx, c, upstream.New(), nil, &out)
 			if actual != 3 {
 				if err == nil || out.Len() != 0 {
 					t.Fatal("confirmed the wrong identity", out.String())
