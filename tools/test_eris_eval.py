@@ -5,7 +5,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from unittest.mock import patch
 from urllib.error import HTTPError
-from eris_eval import ROOT, TEXT_ONLY_INSTRUCTIONS, check, conversation_cases, go_constant, http_reply, load_cases
+from eris_eval import ROOT, TEXT_ONLY_INSTRUCTIONS, baseline_persona, check, conversation_cases, go_constant, http_reply, load_cases
 
 
 class EvalTests(unittest.TestCase):
@@ -13,7 +13,8 @@ class EvalTests(unittest.TestCase):
         cases = load_cases(ROOT / "evals/eris/cases.json", "all")
         self.assertEqual(len(cases), 24)
         self.assertEqual(len(load_cases(ROOT / "evals/eris/cases.json", "holdout")), 12)
-        self.assertIn("Tu es Eris", go_constant(ROOT / "internal/eris/chat.go", "Persona"))
+        self.assertTrue(baseline_persona().startswith(go_constant(ROOT / "internal/eris/character.go", "CharacterPersona")))
+        self.assertIn("/eris oublier:true", baseline_persona())
         self.assertIn("request_media", go_constant(ROOT / "internal/eris/agent.go", "agentInstructions"))
         self.assertIn('"action":"chat"', TEXT_ONLY_INSTRUCTIONS)
 

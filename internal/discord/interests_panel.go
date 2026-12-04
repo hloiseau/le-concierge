@@ -26,10 +26,14 @@ func (b *Bot) PublishInterests(ctx context.Context, messageID string) (string, e
 	}
 	description := strings.Join(labels, "\n")
 	if b.Config.DiscordInterestsStateFile != "" {
-		description = "Le bouton affiche la liste à jour des centres d’intérêt."
+		description = ""
+	}
+	text, err := b.Eris.WriteReceipt(ctx, "panneau des centres d’intérêt", "Le bouton ouvre la sélection des salons en privé. Elle reste modifiable.")
+	if err != nil {
+		return "", err
 	}
 	payload := map[string]any{
-		"content":          "Choisissez les salons qui vous intéressent. Le bouton ouvre vos choix en privé ; vous pouvez les modifier à tout moment.",
+		"content":          text,
 		"embeds":           []map[string]any{{"title": "Vos centres d’intérêt", "description": description}},
 		"allowed_mentions": map[string]any{"parse": []string{}},
 		"components":       []map[string]any{{"type": 1, "components": []map[string]any{{"type": 2, "style": 1, "custom_id": "interests:open", "label": "Choisir mes salons"}}}},

@@ -244,7 +244,8 @@ func (s *Server) deliverAvailabilityDiscord(ctx context.Context, u store.User) e
 	if !s.subscriptionsEnabled() || !s.Config.DiscordDMsEnabled || s.Discord == nil {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	// Allow the bot to draft before the final Plex and recipient checks.
+	ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
 	defer cancel()
 	select {
 	case s.reminderGate <- struct{}{}:
@@ -293,7 +294,7 @@ func (s *Server) deliverAvailabilityDiscord(ctx context.Context, u store.User) e
 			return finish("source_unavailable", 0, false)
 		}
 		if media.Available && !media.RequestedBySelf {
-			items = append(items, notifications.Message{Title: media.Title, URL: media.URL, Description: "Disponible dans votre Plex"})
+			items = append(items, notifications.Message{Title: media.Title, URL: media.URL, Description: "Plex · disponible"})
 			targets = append(targets, item)
 		}
 	}
@@ -346,7 +347,7 @@ func (s *Server) deliverAvailabilityDiscord(ctx context.Context, u store.User) e
 		validationErr = validateLocal()
 		return validationErr
 	}
-	err = s.Discord.SendValidated(ctx, d.DiscordID, d.Nonce, items, beforeSend)
+	err = s.Discord.SendValidated(ctx, d.DiscordID, d.Nonce, items, "available", beforeSend)
 	if err == nil {
 		return finish("", 0, false)
 	}

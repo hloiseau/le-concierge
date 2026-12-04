@@ -47,7 +47,7 @@ type Config struct {
 	Env, Listen, BotListen, PublicOrigin, DatabasePath                                      string
 	DiscordClientID, DiscordClientSecret, DiscordGuildID, DiscordPublicKey, DiscordBotToken string
 	DiscordChatGuildIDs                                                                     []string
-	BotAPIURL, BotAPISecret                                                                 string
+	BotAPIURL, BotAPISecret, BotVoiceURL                                                    string
 	PlexURL, PlexServerID, SeerrURL, SeerrAPIKey                                            string
 	MaintainerrURL, TautulliURL, TautulliAPIKey                                             string
 	GrimmoryURL, ShelfmarkURL, MetricsFile, ToparrURL                                       string
@@ -94,7 +94,7 @@ func ValidURL(raw string, origin bool) bool {
 	return !origin || u.Path == "" || u.Path == "/"
 }
 func Load() (Config, error) {
-	c := Config{Env: fallback("APP_ENV", "production"), Listen: fallback("LISTEN_ADDR", ":8080"), BotListen: fallback("BOT_LISTEN_ADDR", ":8081"), PublicOrigin: strings.TrimRight(fallback("PUBLIC_ORIGIN", "http://localhost:3000"), "/"), DatabasePath: fallback("DATABASE_PATH", "data/concierge.db"), DiscordClientID: os.Getenv("DISCORD_CLIENT_ID"), DiscordGuildID: os.Getenv("DISCORD_GUILD_ID"), DiscordPublicKey: os.Getenv("DISCORD_PUBLIC_KEY"), BotAPIURL: strings.TrimRight(fallback("BOT_API_URL", "http://api:8080"), "/"), PlexURL: strings.TrimRight(os.Getenv("PLEX_URL"), "/"), PlexServerID: os.Getenv("PLEX_SERVER_ID"), SeerrURL: strings.TrimRight(os.Getenv("SEERR_URL"), "/")}
+	c := Config{Env: fallback("APP_ENV", "production"), Listen: fallback("LISTEN_ADDR", ":8080"), BotListen: fallback("BOT_LISTEN_ADDR", ":8081"), PublicOrigin: strings.TrimRight(fallback("PUBLIC_ORIGIN", "http://localhost:3000"), "/"), DatabasePath: fallback("DATABASE_PATH", "data/concierge.db"), DiscordClientID: os.Getenv("DISCORD_CLIENT_ID"), DiscordGuildID: os.Getenv("DISCORD_GUILD_ID"), DiscordPublicKey: os.Getenv("DISCORD_PUBLIC_KEY"), BotAPIURL: strings.TrimRight(fallback("BOT_API_URL", "http://api:8080"), "/"), BotVoiceURL: strings.TrimRight(fallback("BOT_VOICE_URL", "http://bot:8081"), "/"), PlexURL: strings.TrimRight(os.Getenv("PLEX_URL"), "/"), PlexServerID: os.Getenv("PLEX_SERVER_ID"), SeerrURL: strings.TrimRight(os.Getenv("SEERR_URL"), "/")}
 	if raw := strings.TrimSpace(os.Getenv("DISCORD_CHAT_GUILD_IDS")); raw != "" {
 		if !Snowflake(c.DiscordGuildID) {
 			return c, errors.New("DISCORD_CHAT_GUILD_IDS requires the primary DISCORD_GUILD_ID")
@@ -260,7 +260,7 @@ func Load() (Config, error) {
 	if origin.Scheme != "https" && (c.Env != "development" || (origin.Hostname() != "localhost" && origin.Hostname() != "127.0.0.1")) {
 		return c, errors.New("PUBLIC_ORIGIN requires HTTPS outside local development")
 	}
-	for _, v := range []string{c.PlexURL, c.SeerrURL, c.BotAPIURL, c.MaintainerrURL, c.TautulliURL, c.ToparrURL, c.GrimmoryURL, c.ShelfmarkURL, c.RadarrURL, c.SonarrURL, c.DownloadarrURL} {
+	for _, v := range []string{c.PlexURL, c.SeerrURL, c.BotAPIURL, c.BotVoiceURL, c.MaintainerrURL, c.TautulliURL, c.ToparrURL, c.GrimmoryURL, c.ShelfmarkURL, c.RadarrURL, c.SonarrURL, c.DownloadarrURL} {
 		if v != "" && !ValidURL(v, false) {
 			return c, errors.New("invalid service URL")
 		}

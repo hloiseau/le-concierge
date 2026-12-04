@@ -243,7 +243,7 @@ func TestDurableChatDeliveryRestartRecallAndActionBoundary(t *testing.T) {
 	for _, message := range prompts[len(prompts)-1] {
 		joined += message.Content
 	}
-	if !strings.Contains(joined, "J'aime Alien.") || !strings.Contains(joined, "WEB-07") {
+	if !strings.Contains(joined, "J'aime Alien.") || !strings.Contains(joined, CharacterCanon) {
 		t.Fatal("missing durable context or canon after restart")
 	}
 }

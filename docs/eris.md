@@ -28,8 +28,16 @@ Dans le conteneur bot, configurer explicitement `ERIS_API_URL`, `ERIS_MODEL`, `E
 
 `DISCORD_BOT_NAME=Eris` synchronise le nom du bot et son surnom au démarrage ; `disabled` désactive cette synchronisation. `DISCORD_MESSAGE_CONTENT=true`, avec l'intent correspondant dans Discord, permet les relances et le contexte ambiant. La participation spontanée reste activée salon par salon. Les permissions nécessaires sont **Voir le salon**, **Envoyer des messages**, **Lire l'historique** et l'envoi dans les fils utilisés.
 
-Sans moteur disponible, le transport affiche un code technique, sans réponse préfabriquée du personnage. Les commandes média existantes et `/aide` restent disponibles indépendamment de la génération.
+Les commandes média peuvent exécuter leur action pendant une indisponibilité du modèle. La restitution dans Discord et la réponse de `/aide` dépendent de sa disponibilité.
 
 ## Validation
 
 `go test ./...` et `go vet ./...` couvrent les contrats, identités, accès, mémoire, doublons et résultats. Les fonctions natives sont vérifiées en Chat Completions et Responses. Le [laboratoire interactif](eris-interactive-lab.md) et les tests facultatifs avec le modèle réel utilisent des actions simulées ; ils ne remplacent pas une recette volontaire dans Discord. Les anciens bilans datés restent des archives des versions précédentes.
+
+## Voix des messages Discord
+
+Eris écrit ses conversations et ses messages de service avec la voix de la goth du vocal. Le bot lui fait rédiger les réponses aux commandes, les résultats de modération et le panneau des salons. Les boutons, mentions autorisées, données du catalogue et liens vérifiés restent gérés par l’application.
+
+Pour les MP de disponibilité et les rappels de retrait, l’API transmet au bot la catégorie et le nombre d’éléments via `POST /internal/notification-voice`. L’appel est authentifié par `BOT_API_SECRET`. Les titres, liens Plex et identifiants des destinataires restent côté API. Le bot rédige le texte, puis l’API revérifie les autorisations et les faits avant l’envoi. `BOT_VOICE_URL` vaut `http://bot:8081` dans Compose. Pour des processus lancés directement sur la même machine, utiliser `http://127.0.0.1:8081`.
+
+Si la rédaction échoue, une intervention en salon reste silencieuse et une notification retourne en file selon les règles de nouvelle tentative existantes. Une opération déjà exécutée garde son résultat même si Discord ne reçoit pas sa restitution.

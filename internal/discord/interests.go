@@ -56,11 +56,8 @@ func (b *Bot) interestAction(i Interaction, choices []config.DiscordInterest) (s
 }
 
 func (b *Bot) handleInterests(w http.ResponseWriter, i Interaction, choices []config.DiscordInterest, action string) {
-	inline := func(content string) {
-		_ = json.NewEncoder(w).Encode(map[string]any{"type": 4, "data": Message(content)})
-	}
 	if len(choices) == 0 {
-		inline("Les salons thématiques ne sont pas encore configurés sur ce serveur.")
+		b.deferredReceipt(w, i, "Les salons thématiques ne sont pas encore configurés sur ce serveur.")
 		return
 	}
 	b.mu.Lock()
@@ -71,7 +68,7 @@ func (b *Bot) handleInterests(w http.ResponseWriter, i Interaction, choices []co
 	}
 	b.mu.Unlock()
 	if busy || cooling {
-		inline("Une mise à jour est déjà en cours ou Discord demande une pause. Réessayez dans un instant.")
+		b.deferredReceipt(w, i, "Une mise à jour est déjà en cours ou Discord demande une pause.")
 		return
 	}
 	release := func() { b.mu.Lock(); delete(b.interestBusy, i.Member.User.ID); b.mu.Unlock() }
@@ -79,7 +76,7 @@ func (b *Bot) handleInterests(w http.ResponseWriter, i Interaction, choices []co
 	case b.slots <- struct{}{}:
 	default:
 		release()
-		inline("Eris est occupée. Réessayez dans un instant.")
+		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
 	w.WriteHeader(http.StatusAccepted)
@@ -87,7 +84,7 @@ func (b *Bot) handleInterests(w http.ResponseWriter, i Interaction, choices []co
 	go func() {
 		defer b.workers.Done()
 		defer func() { <-b.slots; release() }()
-		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
 		if !b.acknowledge(ctx, i) {
 			return

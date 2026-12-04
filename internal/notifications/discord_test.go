@@ -21,7 +21,7 @@ func response(status int, body string) *http.Response {
 }
 
 func TestPrivateDiscordDigestAndRevalidation(t *testing.T) {
-	d := NewDiscord("test-token")
+	d := NewDiscord("test-token", fixtureNoticeVoice)
 	calls, checks := 0, 0
 	d.HTTP.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		calls++
@@ -65,7 +65,7 @@ func TestPrivateDiscordDigestAndRevalidation(t *testing.T) {
 		}
 		return response(200, `{"id":"789","channel_id":"456"}`), nil
 	})
-	err := d.SendValidated(context.Background(), "123", "stable-digest-nonce", []Message{{Title: "@everyone <@123>", URL: "https://app.plex.tv/", Description: "Demain"}, {Title: "Film deux"}}, func() error { checks++; return nil })
+	err := d.SendValidated(context.Background(), "123", "stable-digest-nonce", []Message{{Title: "@everyone <@123>", URL: "https://app.plex.tv/", Description: "Demain"}, {Title: "Film deux"}}, "private_reminders", func() error { checks++; return nil })
 	if err != nil || calls != 2 {
 		t.Fatalf("send: %v calls=%d", err, calls)
 	}
@@ -78,7 +78,7 @@ func TestDiscordRefusesPublicGroupAndWrongRecipient(t *testing.T) {
 		`{"id":"456","type":1,"recipients":[{"id":"321"}]}`,
 		`{"id":"456","type":1,"recipients":[{"id":"123"},{"id":"321"}]}`,
 	} {
-		d := NewDiscord("token")
+		d := NewDiscord("token", fixtureNoticeVoice)
 		calls := 0
 		d.HTTP.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) { calls++; return response(200, body), nil })
 		err := d.Send(context.Background(), "123", "nonce", []Message{{Title: "Private"}})
@@ -90,13 +90,13 @@ func TestDiscordRefusesPublicGroupAndWrongRecipient(t *testing.T) {
 }
 
 func TestDiscordRevokedAfterOpeningDM(t *testing.T) {
-	d := NewDiscord("token")
+	d := NewDiscord("token", fixtureNoticeVoice)
 	calls := 0
 	d.HTTP.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) {
 		calls++
 		return response(200, `{"id":"456","type":1,"recipients":[{"id":"123"}]}`), nil
 	})
-	err := d.SendValidated(context.Background(), "123", "nonce", []Message{{Title: "Private"}}, func() error { return errors.New("revoked") })
+	err := d.SendValidated(context.Background(), "123", "nonce", []Message{{Title: "Private"}}, "private_reminders", func() error { return errors.New("revoked") })
 	var failure *DeliveryError
 	if !errors.As(err, &failure) || failure.Code != "authorization_changed" || !failure.Permanent || calls != 1 {
 		t.Fatalf("revocation leaked message: %v calls=%d", err, calls)
@@ -121,7 +121,7 @@ func TestDiscordFailureClassificationAndPrivacy(t *testing.T) {
 		{"unbounded_rate", 429, `{"retry_after":86401}`, "invalid_rate_limit", true, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			d := NewDiscord("token")
+			d := NewDiscord("token", fixtureNoticeVoice)
 			calls := 0
 			d.HTTP.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) { calls++; return response(tc.status, tc.body), nil })
 			err := d.Send(context.Background(), "123", "nonce", []Message{{Title: "Private"}})
@@ -140,7 +140,7 @@ func TestDiscordFailureClassificationAndPrivacy(t *testing.T) {
 }
 
 func TestDiscordRateLimitHeaderAndTransportErrors(t *testing.T) {
-	d := NewDiscord("token")
+	d := NewDiscord("token", fixtureNoticeVoice)
 	d.HTTP.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) {
 		r := response(429, `{"retry_after":1.5}`)
 		r.Header.Set("Retry-After", "2.5")
@@ -151,7 +151,7 @@ func TestDiscordRateLimitHeaderAndTransportErrors(t *testing.T) {
 	if !errors.As(err, &failure) || failure.RetryAfter != 2500*time.Millisecond {
 		t.Fatal(err)
 	}
-	d = NewDiscord("token")
+	d = NewDiscord("token", fixtureNoticeVoice)
 	d.HTTP.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) { return nil, errors.New("private URL and secret token") })
 	err = d.Send(context.Background(), "123", "nonce", []Message{{Title: "Private"}})
 	if !errors.As(err, &failure) || failure.Permanent || strings.Contains(err.Error(), "secret") {
@@ -161,7 +161,7 @@ func TestDiscordRateLimitHeaderAndTransportErrors(t *testing.T) {
 
 func TestDiscordNoSendWhenDisabledOrInputInvalid(t *testing.T) {
 	for _, token := range []string{"", "token"} {
-		d := NewDiscord(token)
+		d := NewDiscord(token, fixtureNoticeVoice)
 		d.HTTP.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) {
 			t.Fatal("invalid delivery made network request")
 			return nil, nil
@@ -177,7 +177,7 @@ func TestDiscordNoSendWhenDisabledOrInputInvalid(t *testing.T) {
 }
 
 func TestDiscordNeverFollowsRedirectsWithBotCredentials(t *testing.T) {
-	d := NewDiscord("token")
+	d := NewDiscord("token", fixtureNoticeVoice)
 	calls := 0
 	d.HTTP.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		calls++
@@ -200,13 +200,17 @@ func TestDiscordDigestLengthAndUnsafeURLs(t *testing.T) {
 	for i := range items {
 		items[i] = Message{Title: strings.Repeat("ðŸ˜€*", 250), URL: "javascript:alert(1)", Description: strings.Repeat("details\n", 100)}
 	}
-	body := digest(items)
-	if len(utf16.Encode([]rune(body))) > 2000 || strings.Contains(body, "javascript:") || !strings.Contains(body, "dans le Hub") {
+	body := digest("Texte du modèle", items)
+	if len(utf16.Encode([]rune(body))) > 2000 || strings.Contains(body, "javascript:") || !strings.Contains(body, "· Hub") {
 		t.Fatal("invalid bounded digest")
 	}
 	for _, u := range []string{"https://name:secret@example.com/", "https://example.com/> @everyone", "file:///private", "https://example.com/\nnext"} {
-		if strings.Contains(digest([]Message{{Title: "Title", URL: u}}), u) {
+		if strings.Contains(digest("Texte du modèle", []Message{{Title: "Title", URL: u}}), u) {
 			t.Fatalf("unsafe URL retained: %q", u)
 		}
 	}
+}
+
+func fixtureNoticeVoice(context.Context, Notice) (string, error) {
+	return "Texte du modèle de test.", nil
 }

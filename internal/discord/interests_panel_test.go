@@ -16,7 +16,7 @@ import (
 )
 
 func panelBot() *Bot {
-	return NewBot(config.Config{
+	return withReceiptModel(NewBot(config.Config{
 		DiscordClientID: "12345", DiscordGuildID: "23456", DiscordBotToken: "private-panel-token", DiscordInterestsChannelID: "34567",
 		DiscordInterests: []config.DiscordInterest{
 			{Key: "films", Label: "Films", RoleID: "40001", ChannelID: "50001"},
@@ -27,7 +27,7 @@ func panelBot() *Bot {
 			{Key: "musique", Label: "Musique", RoleID: "40006", ChannelID: "50006"},
 			{Key: "livres", Label: "Livres et mangas", RoleID: "40007", ChannelID: "50007"},
 		},
-	})
+	}))
 }
 
 const panelChannel = `{"id":"34567","guild_id":"23456","type":0}`

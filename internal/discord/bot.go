@@ -42,6 +42,7 @@ func (b *Bot) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200); _, _ = w.Write([]byte("ok")) })
 	mux.HandleFunc("POST /interactions", b.interaction)
+	mux.HandleFunc("POST /internal/notification-voice", b.notificationVoice)
 	return mux
 }
 func (b *Bot) Wait() { b.workers.Wait() }
@@ -92,7 +93,7 @@ func (b *Bot) interaction(w http.ResponseWriter, r *http.Request) {
 		b.handleEris(w, i, eris.ToolRequest{Interaction: body, Timestamp: timestamp, Signature: signature})
 		return
 	}
-	// Static help must work even when the API is unavailable.
+	// Help uses the local command inventory even if the Hub API is unavailable.
 	if command == "aide" {
 		help := Help(b.Config.PublicOrigin, b.Config.Services)
 		if i.GuildID != b.Config.DiscordGuildID {
@@ -100,13 +101,13 @@ func (b *Bot) interaction(w http.ResponseWriter, r *http.Request) {
 		} else if len(b.Config.DiscordInterests) > 0 || b.Config.DiscordInterestsStateFile != "" {
 			help = "/salons — Choisir ou quitter vos salons thématiques, sans compte Plex.\n\n" + help
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"type": 4, "data": Message(help)})
+		b.deferredReceipt(w, i, help)
 		return
 	}
 	select {
 	case b.slots <- struct{}{}:
 	default:
-		_ = json.NewEncoder(w).Encode(map[string]any{"type": 4, "data": Message("Eris est occupée. Réessayez dans un instant.")})
+		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
 	// Discord supports an empty 202 when the callback is sent separately.
@@ -117,7 +118,7 @@ func (b *Bot) interaction(w http.ResponseWriter, r *http.Request) {
 	go func() {
 		defer b.workers.Done()
 		defer func() { <-b.slots }()
-		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 110*time.Second)
 		defer cancel()
 		if !b.acknowledge(ctx, i) {
 			return
@@ -195,8 +196,49 @@ func (b *Bot) rememberEvent(id string) bool {
 }
 
 func (b *Bot) webhook(ctx context.Context, i Interaction, method, path string, message map[string]any) bool {
+	facts, _ := message["content"].(string)
+	text, err := b.Eris.WriteReceipt(ctx, "/"+i.Data.Name, facts)
+	if err != nil {
+		slog.Warn("Discord reply composition unavailable", "command", i.Data.Name)
+		if method == http.MethodPatch && (i.Type != 3 || i.Data.CustomID == "interests:open") {
+			b.dismissReply(ctx, i)
+		}
+		return false
+	}
+	message["content"] = text
 	_, ok := b.webhookReply(ctx, i, method, path, message)
 	return ok
+}
+
+// Acknowledge promptly. Only authored text may complete the private reply.
+func (b *Bot) deferredReceipt(w http.ResponseWriter, i Interaction, facts string) {
+	select {
+	case b.slots <- struct{}{}:
+	default:
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
+	b.workers.Add(1)
+	go func() {
+		defer b.workers.Done()
+		defer func() { <-b.slots }()
+		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+		defer cancel()
+		if b.acknowledge(ctx, i) {
+			b.webhook(ctx, i, http.MethodPatch, "/messages/@original", Message(facts))
+		}
+	}()
+}
+
+func (b *Bot) dismissReply(ctx context.Context, i Interaction) {
+	target := "https://discord.com/api/v10/webhooks/" + i.ApplicationID + "/" + url.PathEscape(i.Token) + "/messages/@original"
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, target, nil)
+	if err == nil {
+		if resp, err := b.Client.Do(req); err == nil {
+			resp.Body.Close()
+		}
+	}
 }
 
 func (b *Bot) webhookReply(ctx context.Context, i Interaction, method, path string, message map[string]any) (string, bool) {

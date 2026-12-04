@@ -40,7 +40,7 @@ func order66Turn(m *discordgo.Message, channel, bot string) (eris.Order66Turn, b
 func (b *Bot) erisOrder66(ctx context.Context, session *discordgo.Session, current *discordgo.Message) string {
 	turn, ok := order66Turn(current, current.ChannelID, b.Config.DiscordClientID)
 	if !ok {
-		return "⚠️ `ERIS_UNAVAILABLE`"
+		return ""
 	}
 	turns := []eris.Order66Turn{}
 	// A direct mention/reply already names the interlocutor; otherwise read a
@@ -58,7 +58,7 @@ func (b *Bot) erisOrder66(ctx context.Context, session *discordgo.Session, curre
 	turns = append(turns, turn)
 	text, err := b.Eris.Order66(ctx, turn.Author, turns)
 	if err != nil {
-		return "⚠️ `ERIS_UNAVAILABLE`"
+		return ""
 	}
 	return text
 }

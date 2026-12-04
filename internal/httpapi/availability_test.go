@@ -18,7 +18,7 @@ func availabilityFixture(t *testing.T) (*Server, string, store.User, store.Subsc
 	t.Helper()
 	s, cookie, f := subscriptionFixture(t)
 	s.Config.DiscordDMsEnabled = true
-	s.Discord = notifications.NewDiscord("mock-token")
+	s.Discord = notifications.NewDiscord("mock-token", fixtureNoticeVoice)
 	p, err := s.Store.GetReminderPreferences(t.Context(), "11111")
 	if err != nil {
 		t.Fatal(err)
@@ -110,7 +110,7 @@ func TestAvailabilityDeliveryResumesAfterProcessReplacementAndPlexLogin(t *testi
 	}
 	resumed := New(s.Config, s.Store)
 	resumed.Upstream = s.Upstream
-	resumed.Discord = notifications.NewDiscord("mock-token")
+	resumed.Discord = notifications.NewDiscord("mock-token", fixtureNoticeVoice)
 	messages, _ := mockAvailabilityDiscord(t, resumed, nil, 200)
 	if len(resumed.grants) != 0 {
 		t.Fatal("tokens survived process replacement")

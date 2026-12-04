@@ -13,7 +13,7 @@ import (
 func TestChannelMentionsOnlyExplicitRequestersInConfiguredGuild(t *testing.T) {
 	for _, wrongGuild := range []bool{false, true} {
 		t.Run(map[bool]string{false: "allowed", true: "wrong guild"}[wrongGuild], func(t *testing.T) {
-			d := NewDiscord("fixture-token")
+			d := NewDiscord("fixture-token", fixtureNoticeVoice)
 			posts := 0
 			checks := 0
 			d.HTTP.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
@@ -63,7 +63,7 @@ func TestChannelMentionsOnlyExplicitRequestersInConfiguredGuild(t *testing.T) {
 func TestChannelValidationKeepsRetryabilityAndSeparateHTTPDeadlines(t *testing.T) {
 	for _, mode := range []string{"available", "source unavailable", "denied", "caller cancelled"} {
 		t.Run(mode, func(t *testing.T) {
-			d := NewDiscord("fixture-token")
+			d := NewDiscord("fixture-token", fixtureNoticeVoice)
 			ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 			defer cancel()
 			var lookup context.Context

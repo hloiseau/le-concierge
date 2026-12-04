@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -22,7 +21,7 @@ func (b *Bot) handleEris(w http.ResponseWriter, i Interaction, proof eris.ToolRe
 		options.ChatMessage = "Eris ?"
 	}
 	if !b.reserveEris() {
-		_ = json.NewEncoder(w).Encode(map[string]any{"type": 4, "data": Message("⚠️ `ERIS_BUSY`")})
+		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
 	w.WriteHeader(http.StatusAccepted)
@@ -40,6 +39,10 @@ func (b *Bot) handleEris(w http.ResponseWriter, i Interaction, proof eris.ToolRe
 			b.clearPublicErisGuildTurns(i.GuildID, i.Member.User.ID)
 		}
 		result := b.erisDiscordReply(ctx, owner, options.ChatMessage, options.Forget, proof, "", eris.DiscordInput{MessageID: i.ID, Speaker: discordSpeaker(i.Member.User.ID, i.Member.Nick, i.Member.User.GlobalName, i.Member.User.Username)})
+		if result.Content == "" {
+			b.dismissReply(ctx, i)
+			return
+		}
 		if id, ok := b.webhookReply(ctx, i, "PATCH", "/messages/@original", Message(result.Content)); ok {
 			if id == "" {
 				id = i.ID
@@ -54,10 +57,14 @@ func (b *Bot) erisDiscordReply(ctx context.Context, owner, message string, forge
 	if guild == b.Config.DiscordGuildID && !forget && proof.ContextMessageID == "" && (len(proof.Interaction) > 0 || proof.MessageID != "") {
 		user, _, _ := strings.Cut(scope, ":")
 		if cmd, ok := discordchannels.ParseTimeout(message); ok {
-			return eris.ToolReply{Content: b.timeoutMember(ctx, user, cmd)}
+			outcome := b.timeoutMember(ctx, user, cmd)
+			text, _ := b.Eris.WriteReceipt(ctx, "modération Discord", outcome)
+			return eris.ToolReply{Content: text}
 		}
 		if cmd, ok := discordchannels.Parse(message); ok {
-			return eris.ToolReply{Content: b.manageChannel(ctx, user, cmd)}
+			outcome := b.manageChannel(ctx, user, cmd)
+			text, _ := b.Eris.WriteReceipt(ctx, "gestion du salon Discord", outcome)
+			return eris.ToolReply{Content: text}
 		}
 	}
 	incoming.ChatOnly = guild != b.Config.DiscordGuildID
@@ -74,11 +81,8 @@ func (b *Bot) erisDiscordReply(ctx context.Context, owner, message string, forge
 		proof.Plan = plan
 		return b.erisTool(ctx, proof), nil
 	})
-	if errors.Is(err, eris.ErrBusy) {
-		return eris.ToolReply{Content: "⚠️ `ERIS_BUSY`"}
-	}
 	if err != nil {
-		return eris.ToolReply{Content: "⚠️ `ERIS_UNAVAILABLE`"}
+		return eris.ToolReply{}
 	}
 	return eris.ToolReply{Content: text}
 }

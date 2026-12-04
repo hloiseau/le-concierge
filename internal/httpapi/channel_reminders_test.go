@@ -265,7 +265,7 @@ func TestChannelRemindersOnlyMentionVerifiedUnwatchedRequesters(t *testing.T) {
 				}
 				return response(200, body), nil
 			})
-			s.Discord = notifications.NewDiscord("fixture-token")
+			s.Discord = notifications.NewDiscord("fixture-token", fixtureNoticeVoice)
 			s.Discord.HTTP.Transport = transportFunc(func(r *http.Request) (*http.Response, error) {
 				if r.Method == "GET" {
 					if mode == "quiet boundary channel" {
