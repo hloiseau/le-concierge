@@ -33,13 +33,21 @@ func (b *Bot) notificationVoice(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
-	intent := map[string]string{
-		"channel_removal":   "Préviens les personnes concernées dans le salon du retrait estimé du média indiqué.",
-		"private_reminders": "Écris au destinataire en MP au sujet de ses rappels média. Il peut consulter les détails joints.",
-		"available":         "Préviens en MP que le ou les médias suivis indiqués viennent d’être repérés disponibles sur Plex.",
-	}[n.Kind]
-	text, err := b.Eris.Explain(ctx, intent+" Écris une phrase courte. Les détails vérifiés sont joints en dessous. N’invente ni titre ni lien et n’ajoute pas de mention.", map[string]int{"nombre": n.Count})
-	if err != nil || !notifications.ValidNoticeText(text) {
+	var purpose string
+	var facts map[string]any
+	switch n.Kind {
+	case "channel_removal":
+		purpose = "Dans le salon, donne l’occasion de regarder le titre avant son départ."
+		facts = map[string]any{"départ_du_catalogue": "prévu, date estimée dans la fiche"}
+	case "private_reminders":
+		purpose = "En MP, donne-lui envie de jeter un œil aux titres pour lesquels c’est le moment de faire un point."
+		facts = map[string]any{"nombre_de_rappels_joints": n.Count}
+	case "available":
+		purpose = "En MP, retrouve la personne qui attendait de pouvoir regarder les titres de la fiche."
+		facts = map[string]any{"disponibles_sur_Plex_maintenant": n.Count}
+	}
+	text, err := b.Eris.WriteNotice(ctx, purpose, facts)
+	if err != nil || !n.ValidText(text) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}

@@ -15,6 +15,12 @@ func (c *Chat) Explain(ctx context.Context, question string, facts any) (string,
 	return c.explain(ctx, question, facts, "", 800)
 }
 
+// WriteNotice authors the short message above the locally assembled media facts.
+func (c *Chat) WriteNotice(ctx context.Context, purpose string, facts any) (string, error) {
+	const presentation = "Tu viens donner une nouvelle sur Discord. Adresse-toi directement aux gens qui liront ton mot, comme en vocal. Dis-leur ce qu’ils peuvent en faire, dans une phrase à toi. La fiche sous ton message donne déjà les détails. Les personnes qui la recevront et leur nombre te sont inconnus. Garde titres, dates, mentions et liens dans la fiche."
+	return c.explain(ctx, purpose, facts, presentation, 300)
+}
+
 func (c *Chat) explain(ctx context.Context, question string, facts any, presentation string, limit int) (string, error) {
 	data, err := json.Marshal(struct {
 		Message string `json:"message"`

@@ -32,7 +32,7 @@ func TestNotificationsUseRealBotVoiceRouteBeforeDelivery(t *testing.T) {
 		for _, m := range req.Messages {
 			prompt += m.Content
 		}
-		if len(req.Tools) > 0 || !strings.Contains(prompt, eris.CharacterPersona) || !strings.Contains(prompt, "disponibles sur Plex") || strings.Contains(prompt, "titre privé") || strings.Contains(prompt, "plex-secret") {
+		if len(req.Tools) > 0 || !strings.Contains(prompt, eris.CharacterPersona) || !strings.Contains(prompt, "disponibles_sur_Plex_maintenant") || strings.Contains(prompt, "titre privé") || strings.Contains(prompt, "plex-secret") {
 			t.Fatal("wrong writing context")
 		}
 		return botResponse(200, `{"choices":[{"message":{"role":"assistant","content":"{\"text\":\"il arrive dans ta bibliothèque 👀\"}"}}]}`), nil
@@ -80,5 +80,42 @@ func TestNotificationsUseRealBotVoiceRouteBeforeDelivery(t *testing.T) {
 	err = d.SendValidated(context.Background(), "123", "retry", []notifications.Message{item}, "available", nil)
 	if err == nil || delivered != "" {
 		t.Fatal("a canned message escaped while the model was down")
+	}
+}
+
+func TestRemovalDraftNeverReceivesAnAudienceSize(t *testing.T) {
+	secret := strings.Repeat("x", 32)
+	b := NewBot(config.Config{BotAPISecret: secret, ErisAPIURL: "http://model.test"})
+	server := httptest.NewServer(b.Handler())
+	defer server.Close()
+	writer := notifications.BotWriter(server.URL, secret)
+	for _, sample := range []struct {
+		text  string
+		valid bool
+	}{
+		{"Le retrait est estimé ; une personne est concernée.", false},
+		{"Il quitte le catalogue et 3 abonnés le suivent.", false},
+		{"si vous vouliez le voir, gardez un œil sur la date juste en dessous 👀", true},
+	} {
+		b.Eris.HTTP.Transport = transportFunc(func(r *http.Request) (*http.Response, error) {
+			var req struct{ Messages []eris.Message }
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				t.Fatal(err)
+			}
+			var input struct{ Result map[string]any }
+			if err := json.Unmarshal([]byte(req.Messages[len(req.Messages)-1].Content), &input); err != nil {
+				t.Fatal(err)
+			}
+			if len(input.Result) != 1 || input.Result["départ_du_catalogue"] == nil {
+				t.Fatalf("unexpected drafting facts: %v", input.Result)
+			}
+			draft, _ := json.Marshal(map[string]string{"text": sample.text})
+			packet, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"message": eris.Message{Role: "assistant", Content: string(draft)}}}})
+			return botResponse(200, string(packet)), nil
+		})
+		got, err := writer(t.Context(), notifications.Notice{Kind: "channel_removal", Count: 1})
+		if sample.valid && (err != nil || got != sample.text) || !sample.valid && (err == nil || got != "") {
+			t.Errorf("%q: got %q, err=%v", sample.text, got, err)
+		}
 	}
 }
