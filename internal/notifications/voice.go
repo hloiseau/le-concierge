@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf16"
@@ -23,8 +24,12 @@ func (n Notice) Valid() bool {
 	return n.Count >= 1 && n.Count <= 100 && (n.Kind == "private_reminders" || n.Kind == "available" || n.Kind == "channel_removal" && n.Count == 1)
 }
 
-func ValidNoticeText(s string) bool {
-	return strings.TrimSpace(s) != "" && len(utf16.Encode([]rune(s))) <= 300 && !strings.ContainsAny(s, "@<>") && !strings.Contains(s, "://")
+// A public departure notice has no audience-size evidence. In particular its
+// single media item must never be reported as a count of recipients.
+var countedAudience = regexp.MustCompile(`(?i)\b(?:un|une|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|plusieurs|quelques|[0-9]+)\s+(?:seule?s?\s+)?(?:personnes?|membres?|destinataires?|abonnées?|abonnés?)(?:$|[^\p{L}])`)
+
+func (n Notice) ValidText(s string) bool {
+	return strings.TrimSpace(s) != "" && len(utf16.Encode([]rune(s))) <= 300 && !strings.ContainsAny(s, "@<>") && !strings.Contains(s, "://") && (n.Kind != "channel_removal" || !countedAudience.MatchString(s))
 }
 
 type Writer func(context.Context, Notice) (string, error)
@@ -49,7 +54,7 @@ func BotWriter(endpoint, secret string) Writer {
 		}
 		defer resp.Body.Close()
 		var out struct{ Text string }
-		if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&out) != nil || !ValidNoticeText(out.Text) {
+		if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&out) != nil || !n.ValidText(out.Text) {
 			return "", failure
 		}
 		return out.Text, nil

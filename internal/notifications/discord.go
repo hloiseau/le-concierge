@@ -307,7 +307,7 @@ func snowflake(s string) bool {
 
 func (d *Discord) draft(ctx context.Context, n Notice) (string, error) {
 	if d.voice != nil && n.Valid() {
-		if text, err := d.voice(ctx, n); err == nil && ValidNoticeText(text) {
+		if text, err := d.voice(ctx, n); err == nil && n.ValidText(text) {
 			return text, nil
 		}
 	}
