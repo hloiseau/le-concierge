@@ -209,7 +209,7 @@ func TestAvailableRequestRemindersRequireEveryPersonalProof(t *testing.T) {
 func TestAvailableRequestInboxAndDMReuseDailyDigest(t *testing.T) {
 	s, cookie, f := availableRequestFixture(t)
 	s.Config.DiscordDMsEnabled = true
-	s.Discord = notifications.NewDiscord("fixture-token")
+	s.Discord = notifications.NewDiscord("fixture-token", fixtureNoticeVoice)
 	p, _ := s.Store.GetReminderPreferences(context.Background(), "11111")
 	p.DiscordDM = true
 	s.Store.SaveReminderPreferences(context.Background(), "11111", p)
@@ -226,7 +226,7 @@ func TestAvailableRequestInboxAndDMReuseDailyDigest(t *testing.T) {
 		var payload map[string]any
 		json.NewDecoder(r.Body).Decode(&payload)
 		content, _ := payload["content"].(string)
-		if !strings.Contains(content, "ajouté dans Plex") || strings.Contains(content, "départ estimé") {
+		if !strings.Contains(content, "ajout Plex") || strings.Contains(content, "départ estimé") {
 			t.Fatalf("wrong DM wording: %s", content)
 		}
 		return response(200, `{"id":"789","channel_id":"456"}`), nil
@@ -265,7 +265,7 @@ func TestAvailableRequestDMRevalidatesCurrentRequestAndViewingState(t *testing.T
 		t.Run(mode, func(t *testing.T) {
 			s, _, f := availableRequestFixture(t)
 			s.Config.DiscordDMsEnabled = true
-			s.Discord = notifications.NewDiscord("fixture-token")
+			s.Discord = notifications.NewDiscord("fixture-token", fixtureNoticeVoice)
 			p, _ := s.Store.GetReminderPreferences(context.Background(), "11111")
 			p.DiscordDM = true
 			if err := s.Store.SaveReminderPreferences(context.Background(), "11111", p); err != nil {
@@ -336,7 +336,7 @@ func TestAvailableRequestSourceChangesDuringDiscordChannelCreation(t *testing.T)
 		t.Run(mode, func(t *testing.T) {
 			s, _, f := availableRequestFixture(t)
 			s.Config.DiscordDMsEnabled = true
-			s.Discord = notifications.NewDiscord("fixture-token")
+			s.Discord = notifications.NewDiscord("fixture-token", fixtureNoticeVoice)
 			p, _ := s.Store.GetReminderPreferences(context.Background(), "11111")
 			p.DiscordDM = true
 			if err := s.Store.SaveReminderPreferences(context.Background(), "11111", p); err != nil {

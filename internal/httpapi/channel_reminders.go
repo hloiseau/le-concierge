@@ -225,7 +225,7 @@ func (s *Server) channelReminderMessage(ctx context.Context, removal upstream.Re
 	if err != nil {
 		return notifications.Message{}, nil, err
 	}
-	description := "ce contenu demandé sur Seerr reste à voir. Retrait prévu le " + removal.EstimatedAt.In(loc).Format("02/01 à 15:04") + "."
+	description := "Seerr · à voir · retrait estimé " + removal.EstimatedAt.In(loc).Format("02/01 à 15:04")
 	if season != nil {
 		scope := fmt.Sprintf("saison %d", *season)
 		if removal.Kind == "episode" {

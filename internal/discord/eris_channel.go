@@ -2,7 +2,6 @@ package discord
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"strconv"
 	"time"
@@ -17,7 +16,7 @@ func (b *Bot) handleErisChannel(w http.ResponseWriter, i Interaction) {
 		return
 	}
 	if !b.reserveEris() {
-		_ = json.NewEncoder(w).Encode(map[string]any{"type": 4, "data": Message("⚠️ `ERIS_BUSY`")})
+		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
 	w.WriteHeader(http.StatusAccepted)
@@ -34,7 +33,8 @@ func (b *Bot) handleErisChannel(w http.ResponseWriter, i Interaction) {
 		facts := b.erisChannelOutcome(i, options.Participation)
 		text, err := b.Eris.Explain(ctx, options.Participation, facts)
 		if err != nil {
-			text = "⚠️ `ERIS_UNAVAILABLE`"
+			b.dismissReply(ctx, i)
+			return
 		}
 		b.webhookReply(ctx, i, "PATCH", "/messages/@original", Message(text))
 	}()

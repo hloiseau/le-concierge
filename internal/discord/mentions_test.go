@@ -208,6 +208,9 @@ func TestMentionReplyUsesPublicHistoryWithoutPrivateContextOrPings(t *testing.T)
 
 func TestMentionsGatewayReceivesResumesAndStops(t *testing.T) {
 	b, _ := signedCommand(t, "eris")
+	b.Eris.HTTP.Transport = transportFunc(func(*http.Request) (*http.Response, error) {
+		return botResponse(200, `{"choices":[{"message":{"role":"assistant","content":"{\"action\":\"chat\",\"text\":\"je te lis\"}"}}]}`), nil
+	})
 	b.Config.DiscordBotToken = "fixture-token"
 	b.Config.ErisAPIURL = "http://model.test"
 	b.Config.DiscordMessageContent = true

@@ -346,7 +346,7 @@ func TestInterestsReplayAndTamperedSignatureNeverRepeatTheAction(t *testing.T) {
 	}
 }
 
-func TestInterestsUnavailableBusyAndCooldownRespondPrivatelyWithoutRemoteCalls(t *testing.T) {
+func TestInterestsUnavailableBusyAndCooldownKeepRolesUntouched(t *testing.T) {
 	for _, mode := range []string{"unconfigured", "busy", "cooldown", "capacity"} {
 		t.Run(mode, func(t *testing.T) {
 			b, r, f := signedInterest(t, interestSlash)
@@ -365,12 +365,12 @@ func TestInterestsUnavailableBusyAndCooldownRespondPrivatelyWithoutRemoteCalls(t
 			w := httptest.NewRecorder()
 			b.Handler().ServeHTTP(w, r)
 			b.Wait()
-			var reply struct {
-				Type int           `json:"type"`
-				Data interestReply `json:"data"`
-			}
-			if json.Unmarshal(w.Body.Bytes(), &reply) != nil || w.Code != 200 || reply.Type != 4 || reply.Data.Flags != 64 || len(reply.Data.Components) != 0 || len(f.stages) != 0 {
-				t.Fatalf("unsafe unavailable response: %d %s %v", w.Code, w.Body, f.stages)
+			if mode == "capacity" {
+				if w.Code != 503 || len(f.stages) != 0 {
+					t.Fatal("saturated work sent a message", w.Code, f.stages)
+				}
+			} else if w.Code != 202 || len(f.replies) != 1 || f.replies[0].Flags != 64 || len(f.writes) != 0 || len(f.replies[0].Components) != 0 {
+				t.Fatal("invalid unavailable response", w.Code, f.stages)
 			}
 			if mode == "capacity" && b.interestBusy["11111"] {
 				t.Fatal("full capacity retained the member lock")

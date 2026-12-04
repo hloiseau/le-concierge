@@ -200,6 +200,7 @@ func TestRestoredAuthorizationProcessesPersonalRemindersWithoutBrowser(t *testin
 				t.Fatal(err)
 			}
 			resumed := New(s.Config, s.Store)
+			resumed.Discord = s.Discord
 			if err := resumed.RestorePlexAuthorizations(ctx); err != nil {
 				t.Fatal(err)
 			}

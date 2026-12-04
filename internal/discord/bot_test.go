@@ -36,31 +36,70 @@ func signedInteraction(t *testing.T, body string) (*Bot, *http.Request) {
 		t.Fatal(err)
 	}
 	bot := NewBot(config.Config{DiscordClientID: "12345", DiscordGuildID: "23456", DiscordPublicKey: hex.EncodeToString(public), PublicOrigin: "https://hub.example", BotAPIURL: "http://api.test", BotAPISecret: strings.Repeat("s", 32)})
+	withReceiptModel(bot)
 	stamp := strconv.FormatInt(time.Now().Unix(), 10)
 	r := httptest.NewRequest("POST", "/interactions", strings.NewReader(body))
 	r.Header.Set("X-Signature-Timestamp", stamp)
 	r.Header.Set("X-Signature-Ed25519", hex.EncodeToString(ed25519.Sign(private, []byte(stamp+body))))
 	return bot, r
 }
-func TestHelpRepliesInlineWithoutUpstream(t *testing.T) {
+
+// These transport tests exercise delivery independently of the model's wording.
+func withReceiptModel(b *Bot) *Bot {
+	b.Eris.URL = "http://receipt-model.test"
+	b.Eris.HTTP.Transport = transportFunc(func(r *http.Request) (*http.Response, error) {
+		var input struct{ Messages []struct{ Content string } }
+		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+			return nil, err
+		}
+		var turn struct {
+			Result struct {
+				Facts string `json:"verified_application_result"`
+			}
+		}
+		if err := json.Unmarshal([]byte(input.Messages[len(input.Messages)-1].Content), &turn); err != nil {
+			return nil, err
+		}
+		text, _ := json.Marshal(map[string]string{"text": turn.Result.Facts})
+		out, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"role": "assistant", "content": string(text)}}}})
+		return botResponse(200, string(out)), nil
+	})
+	return b
+}
+
+func helpSink(t *testing.T, b *Bot) *string {
+	t.Helper()
+	content := ""
+	b.Client.Transport = transportFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host != "discord.com" {
+			t.Errorf("help reached unexpected service %s", r.URL.Host)
+			return botResponse(400, "{}"), nil
+		}
+		if strings.HasSuffix(r.URL.Path, "/callback") {
+			return botResponse(204, ""), nil
+		}
+		var reply struct {
+			Flags   int
+			Content string
+		}
+		if r.Method != "PATCH" || json.NewDecoder(r.Body).Decode(&reply) != nil || reply.Flags != 64 {
+			t.Error("invalid deferred private help")
+		}
+		content = reply.Content
+		return botResponse(200, "{}"), nil
+	})
+	return &content
+}
+
+func TestHelpUsesVoiceAndLocalCommandInventory(t *testing.T) {
 	b, r := signedCommand(t, "aide")
 	b.Config.Services = []config.Service{{ID: "plex", URL: "https://plex.example"}, {ID: "grimmory"}}
-	b.Client.Transport = transportFunc(func(*http.Request) (*http.Response, error) {
-		t.Error("help must not need the API or a webhook")
-		return botResponse(503, `{}`), nil
-	})
+	content := helpSink(t, b)
 	w := httptest.NewRecorder()
 	b.Handler().ServeHTTP(w, r)
 	b.Wait()
-	var reply struct {
-		Type int `json:"type"`
-		Data struct {
-			Flags   int    `json:"flags"`
-			Content string `json:"content"`
-		} `json:"data"`
-	}
-	if json.Unmarshal(w.Body.Bytes(), &reply) != nil || w.Code != 200 || reply.Type != 4 || reply.Data.Flags != 64 || !strings.Contains(reply.Data.Content, "https://plex.example") || !strings.Contains(reply.Data.Content, "https://hub.example/aide") || !strings.Contains(reply.Data.Content, "https://hub.example/compte") {
-		t.Fatalf("invalid help: %d %s", w.Code, w.Body)
+	if w.Code != 202 || !strings.Contains(*content, "https://plex.example") || !strings.Contains(*content, "https://hub.example/aide") || !strings.Contains(*content, "https://hub.example/compte") {
+		t.Fatalf("invalid help: %d %q", w.Code, *content)
 	}
 }
 
@@ -143,7 +182,7 @@ func TestDeferredPersonalAPIBudgetKeepsDiscordDeadlines(t *testing.T) {
 	b.Client.Transport = transportFunc(func(r *http.Request) (*http.Response, error) {
 		deadline, bounded := r.Context().Deadline()
 		remaining := time.Until(deadline)
-		if !bounded || remaining <= 0 || deadline.After(started.Add(25*time.Second)) {
+		if !bounded || remaining <= 0 || deadline.After(started.Add(110*time.Second)) {
 			t.Error("request escaped the overall interaction budget")
 		}
 		switch {

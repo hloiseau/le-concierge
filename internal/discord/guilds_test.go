@@ -48,6 +48,7 @@ func TestChatGuildHelpAndUsageHideHub(t *testing.T) {
 			body := fmt.Sprintf(`{"id":"99999","application_id":"12345","guild_id":%q,"channel_id":"33333","type":2,"token":"interaction-token","member":{"permissions":"8","user":{"id":"11111"}},"data":{"name":%q}}`, guild, command)
 			b, r := signedInteraction(t, body)
 			b.Config.DiscordChatGuildIDs = []string{"34567"}
+			content := helpSink(t, b)
 			w := httptest.NewRecorder()
 			b.Handler().ServeHTTP(w, r)
 			b.Wait()
@@ -57,11 +58,11 @@ func TestChatGuildHelpAndUsageHideHub(t *testing.T) {
 				}
 				continue
 			}
-			if w.Code != 200 {
+			if w.Code != 202 || *content == "" {
 				t.Fatal(command, w.Code, w.Body)
 			}
 			for _, hidden := range []string{"hub.example", "/mes-demandes", "/nouveautes", "/salons", "/compte", "/livres"} {
-				if strings.Contains(w.Body.String(), hidden) {
+				if strings.Contains(*content, hidden) {
 					t.Fatal("help exposed media capability", hidden, w.Body)
 				}
 			}
@@ -92,9 +93,8 @@ func TestChatGuildSignedConversationCannotInvokeTools(t *testing.T) {
 				return botResponse(204, ""), nil
 			case strings.HasSuffix(r.URL.Path, "/messages/@original"):
 				stages = append(stages, "reply")
-				raw, _ := io.ReadAll(r.Body)
-				if !strings.Contains(string(raw), "ERIS_UNAVAILABLE") || !strings.Contains(string(raw), `"flags":64`) {
-					t.Error("missing private capability refusal", string(raw))
+				if r.Method != http.MethodDelete {
+					t.Error("failed generation published content")
 				}
 				return botResponse(200, "{}"), nil
 			default:

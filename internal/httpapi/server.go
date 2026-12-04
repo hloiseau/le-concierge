@@ -75,10 +75,10 @@ func New(c config.Config, db *store.Store) *Server {
 	client := upstream.New()
 	s := &Server{Config: c, Store: db, Upstream: client, Departures: departures.New(client), sessions: map[string]session{}, oauth: map[string]oauthAttempt{}, pins: map[string]pendingPin{}, grants: map[string]upstream.Grant{}, limits: map[string]bucket{}, seen: map[string]time.Time{}, reminderGate: make(chan struct{}, 1)}
 	if c.DiscordDMsEnabled || c.DiscordNotificationChannelID != "" {
-		s.Discord = notifications.NewDiscord(c.DiscordBotToken)
+		s.Discord = notifications.NewDiscord(c.DiscordBotToken, notifications.BotWriter(c.BotVoiceURL, c.BotAPISecret))
 	}
 	s.Monitoring = monitoring.New(client, db)
-	protected := []string{c.PlexURL, c.SeerrURL, c.MaintainerrURL, c.TautulliURL, c.GrimmoryURL, c.ShelfmarkURL, c.DownloadarrURL, c.RadarrURL, c.SonarrURL, c.ToparrURL, c.OuicheurURL, c.BotAPIURL, c.ErisAPIURL}
+	protected := []string{c.PlexURL, c.SeerrURL, c.MaintainerrURL, c.TautulliURL, c.GrimmoryURL, c.ShelfmarkURL, c.DownloadarrURL, c.RadarrURL, c.SonarrURL, c.ToparrURL, c.OuicheurURL, c.BotAPIURL, c.BotVoiceURL, c.ErisAPIURL}
 	for _, service := range c.Services {
 		protected = append(protected, service.URL)
 	}

@@ -176,9 +176,6 @@ func (b *Bot) handleMention(parent context.Context, s *discordgo.Session, event 
 		reply := ""
 		if utf8.RuneCountInString(question) > 500 {
 			reply, _ = b.Eris.Explain(ctx, "", map[string]any{"error": "input_too_long", "maxCharacters": 500})
-			if reply == "" {
-				reply = "⚠️ `ERIS_INPUT_TOO_LONG`"
-			}
 		} else if order66 {
 			_ = s.ChannelTyping(event.ChannelID, discordgo.WithContext(ctx))
 			reply = b.erisOrder66(ctx, s, event.Message)

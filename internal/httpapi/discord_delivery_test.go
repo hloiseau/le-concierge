@@ -105,7 +105,7 @@ func queuedDiscordFixture(t *testing.T) (*Server, store.User, *reminderSources) 
 	t.Helper()
 	s, _, sources := reminderFixture(t)
 	s.Config.DiscordDMsEnabled = true
-	s.Discord = notifications.NewDiscord("test-discord-token")
+	s.Discord = notifications.NewDiscord("test-discord-token", fixtureNoticeVoice)
 	p, err := s.Store.GetReminderPreferences(context.Background(), "11111")
 	if err != nil {
 		t.Fatal(err)
@@ -361,7 +361,7 @@ func TestDiscordWorkerRebuildsDigestAfterOneItemIsNoLongerCurrent(t *testing.T) 
 		t.Run(mode, func(t *testing.T) {
 			s, _, source := reminderFixture(t)
 			s.Config.DiscordDMsEnabled = true
-			s.Discord = notifications.NewDiscord("fixture-token")
+			s.Discord = notifications.NewDiscord("fixture-token", fixtureNoticeVoice)
 			p, err := s.Store.GetReminderPreferences(t.Context(), "11111")
 			if err != nil {
 				t.Fatal(err)
@@ -549,4 +549,8 @@ func TestDiscordWorkerRetriesWithStableNonceAndStopsClosedDMs(t *testing.T) {
 			t.Fatalf("closed DM retried %v", nonces)
 		}
 	}
+}
+
+func fixtureNoticeVoice(context.Context, notifications.Notice) (string, error) {
+	return "Texte du modèle de test.", nil
 }

@@ -49,6 +49,10 @@ func TestInterestPanelFlagsAreExplicitAndExclusive(t *testing.T) {
 
 func TestInterestPanelCommandPrintsOnlyTheVerifiedID(t *testing.T) {
 	t.Setenv("APP_ENV", "development")
+	t.Setenv("ERIS_API_URL", "https://voice.example")
+	t.Setenv("ERIS_MODEL", "test")
+	t.Setenv("ERIS_API_KEY", strings.Repeat("x", 32))
+	t.Setenv("ERIS_PROTOCOL", "chat-completions")
 	t.Setenv("PUBLIC_ORIGIN", "http://localhost:3000")
 	t.Setenv("DISCORD_CLIENT_ID", "12345")
 	t.Setenv("DISCORD_GUILD_ID", "23456")
@@ -63,6 +67,9 @@ func TestInterestPanelCommandPrintsOnlyTheVerifiedID(t *testing.T) {
 	for _, update := range []bool{false, true} {
 		writes := 0
 		http.DefaultTransport = registrationTransport(func(r *http.Request) (*http.Response, error) {
+			if r.URL.Host == "voice.example" {
+				return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"choices":[{"message":{"role":"assistant","content":"{\"text\":\"Tes salons en un clic.\"}"}}]}`))}, nil
+			}
 			body := `{"id":"67890","channel_id":"34567","author":{"id":"12345"}}`
 			if r.Method == http.MethodGet && r.URL.Path == "/api/v10/users/@me" {
 				body = `{"id":"12345","bot":true}`

@@ -37,6 +37,7 @@ func (e *DeliveryError) Error() string { return "discord delivery: " + e.Code }
 
 type Discord struct {
 	token            string
+	voice            Writer
 	HTTP             *http.Client
 	mu               sync.Mutex
 	until            time.Time
@@ -45,20 +46,20 @@ type Discord struct {
 	channels         map[string]string
 }
 
-func NewDiscord(token string) *Discord {
-	return &Discord{token: token, channels: map[string]string{}, HTTP: &http.Client{
+func NewDiscord(token string, voice Writer) *Discord {
+	return &Discord{token: token, voice: voice, channels: map[string]string{}, HTTP: &http.Client{
 		Timeout:       5 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}
 }
 
 func (d *Discord) Send(ctx context.Context, discordID, nonce string, items []Message) error {
-	return d.SendValidated(ctx, discordID, nonce, items, nil)
+	return d.SendValidated(ctx, discordID, nonce, items, "private_reminders", nil)
 }
 
 // SendValidated repeats the caller's authorization check immediately before the
 // message POST, after opening the private channel. A failure sends no message.
-func (d *Discord) SendValidated(ctx context.Context, discordID, nonce string, items []Message, beforeSend func() error) error {
+func (d *Discord) SendValidated(ctx context.Context, discordID, nonce string, items []Message, kind string, beforeSend func() error) error {
 	if d.token == "" || !snowflake(discordID) || nonce == "" || len(nonce) > 25 || len(items) == 0 || len(items) > 100 {
 		return &DeliveryError{Code: "invalid_delivery", Permanent: true}
 	}
@@ -90,6 +91,10 @@ func (d *Discord) SendValidated(ctx context.Context, discordID, nonce string, it
 		d.channels[discordID] = channelID
 		d.mu.Unlock()
 	}
+	voice, err := d.draft(ctx, Notice{Kind: kind, Count: len(items)})
+	if err != nil {
+		return err
+	}
 	if beforeSend != nil {
 		if err := beforeSend(); err != nil {
 			return &DeliveryError{Code: "authorization_changed", Permanent: true}
@@ -99,7 +104,7 @@ func (d *Discord) SendValidated(ctx context.Context, discordID, nonce string, it
 		return &DeliveryError{Code: "transport_unavailable"}
 	}
 	payload := map[string]any{
-		"content": digest(items), "nonce": nonce, "enforce_nonce": true,
+		"content": digest(voice, items), "nonce": nonce, "enforce_nonce": true,
 		"allowed_mentions": map[string]any{"parse": []string{}},
 		"flags":            4, // Suppress link previews, including requests to private URLs.
 	}
@@ -153,6 +158,10 @@ func (d *Discord) SendChannelValidated(ctx context.Context, guildID, channelID, 
 	if channel.ID != channelID || channel.GuildID != guildID || (channel.Type != 0 && channel.Type != 5) {
 		return &DeliveryError{Code: "invalid_guild_channel", Permanent: true}
 	}
+	voice, err := d.draft(ctx, Notice{Kind: "channel_removal", Count: 1})
+	if err != nil {
+		return err
+	}
 	if beforeSend != nil {
 		if err := beforeSend(); err != nil {
 			var failure *DeliveryError
@@ -165,7 +174,7 @@ func (d *Discord) SendChannelValidated(ctx context.Context, guildID, channelID, 
 	if ctx.Err() != nil {
 		return &DeliveryError{Code: "transport_unavailable"}
 	}
-	body := "Eris — rappel avant retrait\n"
+	body := voice + "\n"
 	for _, id := range mentions {
 		body += "<@" + id + "> "
 	}
@@ -296,8 +305,17 @@ func snowflake(s string) bool {
 	return err == nil
 }
 
-func digest(items []Message) string {
-	body := "Eris — vos notifications privées\n"
+func (d *Discord) draft(ctx context.Context, n Notice) (string, error) {
+	if d.voice != nil && n.Valid() {
+		if text, err := d.voice(ctx, n); err == nil && ValidNoticeText(text) {
+			return text, nil
+		}
+	}
+	return "", &DeliveryError{Code: "voice_unavailable"}
+}
+
+func digest(voice string, items []Message) string {
+	body := voice + "\n"
 	for i, item := range items {
 		line := "\n• " + plain(item.Title, 200)
 		if item.Description != "" {
@@ -307,7 +325,7 @@ func digest(items []Message) string {
 			line += "\n<" + u.String() + ">"
 		}
 		if len(utf16.Encode([]rune(body+line))) > 1850 {
-			body += fmt.Sprintf("\n… %d autre(s) notification(s) dans le Hub.", len(items)-i)
+			body += fmt.Sprintf("\n+%d · Hub", len(items)-i)
 			break
 		}
 		body += line + "\n"

@@ -293,7 +293,7 @@ func (s *Server) deliverAvailabilityDiscord(ctx context.Context, u store.User) e
 			return finish("source_unavailable", 0, false)
 		}
 		if media.Available && !media.RequestedBySelf {
-			items = append(items, notifications.Message{Title: media.Title, URL: media.URL, Description: "Disponible dans votre Plex"})
+			items = append(items, notifications.Message{Title: media.Title, URL: media.URL, Description: "Plex · disponible"})
 			targets = append(targets, item)
 		}
 	}
@@ -346,7 +346,7 @@ func (s *Server) deliverAvailabilityDiscord(ctx context.Context, u store.User) e
 		validationErr = validateLocal()
 		return validationErr
 	}
-	err = s.Discord.SendValidated(ctx, d.DiscordID, d.Nonce, items, beforeSend)
+	err = s.Discord.SendValidated(ctx, d.DiscordID, d.Nonce, items, "available", beforeSend)
 	if err == nil {
 		return finish("", 0, false)
 	}

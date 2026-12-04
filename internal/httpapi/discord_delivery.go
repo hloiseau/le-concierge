@@ -63,12 +63,12 @@ func (s *Server) deliverDiscordReminders(ctx context.Context, u store.User) erro
 	}
 	messageFor := func(reminder store.Reminder, page personalReminderPage) (notifications.Message, time.Time, bool) {
 		if live := currentAvailable(reminder, page, time.Now(), p); live != nil {
-			return notifications.Message{Title: live.Title, URL: live.PlexURL, Description: fmt.Sprintf("demandé et toujours non vu — ajouté dans Plex le %s", live.AvailableAt.In(loc).Format("02/01/2006"))}, live.ExpiresAt, true
+			return notifications.Message{Title: live.Title, URL: live.PlexURL, Description: fmt.Sprintf("Seerr · non vu · ajout Plex %s", live.AvailableAt.In(loc).Format("02/01/2006"))}, live.ExpiresAt, true
 		}
 		for _, current := range page.Items {
 			if reminder.MediaKey == reminderMediaKey(current) && reminder.DueAt.UnixMilli() == current.EstimatedAt.UnixMilli() && reminderDecision(time.Now(), u, s.Config.PlexServerID, current, page.Page, p).Notify {
 				return notifications.Message{Title: current.Title, URL: current.URL,
-					Description: fmt.Sprintf("départ estimé le %s — %s", current.EstimatedAt.In(loc).Format("02/01 à 15:04"), reminderDescription(current.Watch))}, current.EstimatedAt, true
+					Description: fmt.Sprintf("départ estimé %s · %s", current.EstimatedAt.In(loc).Format("02/01 à 15:04"), reminderDescription(current.Watch))}, current.EstimatedAt, true
 			}
 		}
 		return notifications.Message{}, time.Time{}, false
@@ -162,7 +162,7 @@ func (s *Server) deliverDiscordReminders(ctx context.Context, u store.User) erro
 		validationErr = validateLocal()
 		return validationErr
 	}
-	err = s.Discord.SendValidated(deliveryCtx, d.DiscordID, d.Nonce, items, validate)
+	err = s.Discord.SendValidated(deliveryCtx, d.DiscordID, d.Nonce, items, "private_reminders", validate)
 	if err == nil {
 		return s.Store.CompleteDiscordDelivery(ctx, *d, time.Now().UTC())
 	}
