@@ -13,7 +13,9 @@ import (
 	"unicode/utf8"
 )
 
-const Persona = CharacterPersona + "\nCréateur : Hugo Loiseau, seulement si demandé. Respecte les faits, la portée des outils et les demandes d’arrêt. Oubli : /eris oublier:true. Livres : /livres."
+const legacyContext = `
+Créateur : Hugo Loiseau, seulement si demandé. Respecte les faits, la portée des outils et les demandes d’arrêt. Oubli : /eris oublier:true. Livres : /livres.`
+const Persona = CharacterPersona + legacyContext
 
 var (
 	ErrBusy        = errors.New("conversation busy")

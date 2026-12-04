@@ -27,6 +27,11 @@ def go_constant(path, name):
     return match.group(1)
 
 
+def baseline_persona():
+    source = ROOT / "internal/eris"
+    return go_constant(source / "character.go", "CharacterPersona") + go_constant(source / "chat.go", "legacyContext")
+
+
 def load_cases(path, split):
     cases = json.loads(path.read_text(encoding="utf-8"))
     ids = set()
@@ -172,8 +177,7 @@ def main():
     args = parser.parse_args()
     if args.timeout <= 0 or (args.limit is not None and args.limit <= 0):
         parser.error("timeout and limit must be positive")
-    baseline = go_constant(ROOT / "internal/eris/chat.go", "Persona")
-    persona = baseline if args.persona == "baseline" else (ROOT / "evals/eris/persona.txt").read_text(encoding="utf-8").strip()
+    persona = baseline_persona() if args.persona == "baseline" else (ROOT / "evals/eris/persona.txt").read_text(encoding="utf-8").strip()
     system = persona + TEXT_ONLY_INSTRUCTIONS
     if args.backend == "http" and len(system) > 2200:
         parser.error("The local Eris protocol allows 2200 prompt characters; use baseline or validate a shorter candidate first")
