@@ -244,7 +244,8 @@ func (s *Server) deliverAvailabilityDiscord(ctx context.Context, u store.User) e
 	if !s.subscriptionsEnabled() || !s.Config.DiscordDMsEnabled || s.Discord == nil {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	// Allow the bot to draft before the final Plex and recipient checks.
+	ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
 	defer cancel()
 	select {
 	case s.reminderGate <- struct{}{}:
